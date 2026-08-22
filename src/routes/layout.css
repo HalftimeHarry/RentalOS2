@@ -6,6 +6,10 @@
 	background: #f5f4ef;
 	font-synthesis: none;
 }
+.button.danger {
+	background: #f7e4df;
+	color: #9a493c;
+}
 body {
 	margin: 0;
 	min-width: 320px;
@@ -62,6 +66,14 @@ body {
 	max-width: 1320px;
 	width: 100%;
 	box-sizing: border-box;
+}
+.sr-only {
+	height: 1px;
+	margin: -1px;
+	overflow: hidden;
+	position: absolute;
+	width: 1px;
+	clip: rect(0, 0, 0, 0);
 }
 .eyebrow {
 	color: #b2773b;
@@ -144,6 +156,31 @@ h2 {
 	display: flex;
 	justify-content: space-between;
 	margin-bottom: 18px;
+}
+.utility-pagination {
+	align-items: center;
+	display: flex;
+	gap: 8px;
+}
+.utility-tabs {
+	display: flex;
+	gap: 4px;
+	margin-top: 12px;
+}
+.utility-tabs button {
+	background: transparent;
+	border: 0;
+	border-bottom: 2px solid transparent;
+	color: #7c8781;
+	cursor: pointer;
+	font: inherit;
+	font-size: 0.78rem;
+	padding: 5px 2px;
+}
+.utility-tabs button.active {
+	border-bottom-color: #b2773b;
+	color: #1e3a35;
+	font-weight: 700;
 }
 .link {
 	color: #a2602d;
@@ -315,6 +352,10 @@ th {
 }
 td {
 	color: #33443f;
+}
+tbody tr:nth-child(even),
+.panel > .row:nth-child(even) {
+	background: #f6f8f3;
 }
 @media (max-width: 800px) {
 	.shell {

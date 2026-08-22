@@ -16,6 +16,8 @@
 	let savingEmergency = $state(false);
 	let emergencySaveError = $state('');
 	let now = $state(Date.now());
+	let utilityPage = $state(0);
+	let utilityTab = $state<'collected' | 'pending'>('collected');
 	let draftLease = $state({
 		leaseStartDate: '',
 		leaseEndDate: '',
@@ -59,6 +61,9 @@
 		currentProperty.payments
 			.filter((payment) => payment.type === 'rent' && !payment.isPaid())
 			.sort((first, second) => first.dueDate.localeCompare(second.dueDate))[0];
+	const utilitiesPerPage = 2;
+	const filteredUtilities = (utilities: Property['rentalData']['utilityCollections']) =>
+		utilities.filter((utility) => utility.status === utilityTab);
 	const rentDueCountdown = (value: string) => {
 		if (!value) return '';
 		const normalizedValue =
@@ -106,8 +111,8 @@
 		draftRental = {
 			monthlyRent: rental.monthlyRent,
 			securityDeposit: rental.securityDeposit,
-			bedrooms: rental.bedrooms,
-			bathrooms: rental.bathrooms
+			bedrooms: property?.bedrooms ?? rental.bedrooms,
+			bathrooms: property?.bathrooms ?? rental.bathrooms
 		};
 		rentalSaveError = '';
 		editRentalOpen = true;
@@ -119,8 +124,8 @@
 		try {
 			property.rentalData.monthlyRent = Number(draftRental.monthlyRent);
 			property.rentalData.securityDeposit = Number(draftRental.securityDeposit);
-			property.rentalData.bedrooms = Number(draftRental.bedrooms);
-			property.rentalData.bathrooms = Number(draftRental.bathrooms);
+			property.bedrooms = Number(draftRental.bedrooms);
+			property.bathrooms = Number(draftRental.bathrooms);
 			property = await new AppContainer().propertyService.saveProperty(property);
 			editRentalOpen = false;
 		} catch {
@@ -170,6 +175,15 @@
 {:else}
 	{@const rental = property.rentalData}
 	{@const nextRentPayment = getNextRentPayment(property)}
+	{@const filteredUtilityRecords = filteredUtilities(rental.utilityCollections)}
+	{@const utilityPageCount = Math.max(
+		1,
+		Math.ceil(filteredUtilityRecords.length / utilitiesPerPage)
+	)}
+	{@const visibleUtilities = filteredUtilityRecords.slice(
+		utilityPage * utilitiesPerPage,
+		(utilityPage + 1) * utilitiesPerPage
+	)}
 	<div class="topline">
 		<div>
 			<div class="eyebrow">The one property</div>
@@ -258,6 +272,10 @@
 							`Day ${rental.rentDueDay}`}
 					</div>
 				</div>
+				<div class="detail">
+					<div class="detail-label">Lease expires</div>
+					<div class="detail-value">{rentDueCountdown(rental.leaseEndDate) || 'Not recorded'}</div>
+				</div>
 			</div>
 		</section>
 		<section class="panel">
@@ -277,16 +295,56 @@
 				<div class="detail">
 					<div class="detail-label">Layout</div>
 					<div class="detail-value">
-						{rental.bedrooms || 'Not recorded'} bedrooms · {rental.bathrooms || 'Not recorded'} bathroom
+						{property.bedrooms || 'Not recorded'} bedrooms · {property.bathrooms || 'Not recorded'} bathroom
 					</div>
 				</div>
 			</div>
 		</section>
 		<section class="panel">
-			<div class="panel-heading"><h2>Collected Utilities</h2></div>
-			{#if rental.utilityCollections.length === 0}<p class="subtitle">
-					No utility collections recorded.
-				</p>{:else}{#each rental.utilityCollections as utility (utility.id || utility.provider)}<div
+			<div class="panel-heading">
+				<div>
+					<h2>Utilities</h2>
+					<div class="utility-tabs" role="tablist" aria-label="Utility status">
+						<button
+							class:active={utilityTab === 'collected'}
+							type="button"
+							role="tab"
+							aria-selected={utilityTab === 'collected'}
+							onclick={() => {
+								utilityTab = 'collected';
+								utilityPage = 0;
+							}}>Collected</button
+						><button
+							class:active={utilityTab === 'pending'}
+							type="button"
+							role="tab"
+							aria-selected={utilityTab === 'pending'}
+							onclick={() => {
+								utilityTab = 'pending';
+								utilityPage = 0;
+							}}>Pending</button
+						>
+					</div>
+				</div>
+				{#if filteredUtilityRecords.length > utilitiesPerPage}<div class="utility-pagination">
+						<button
+							class="button secondary"
+							type="button"
+							disabled={utilityPage === 0}
+							aria-label="Previous utilities page"
+							onclick={() => (utilityPage -= 1)}>Previous</button
+						><span class="row-detail">{utilityPage + 1} / {utilityPageCount}</span><button
+							class="button secondary"
+							type="button"
+							disabled={utilityPage >= utilityPageCount - 1}
+							aria-label="Next utilities page"
+							onclick={() => (utilityPage += 1)}>Next</button
+						>
+					</div>{/if}
+			</div>
+			{#if filteredUtilityRecords.length === 0}<p class="subtitle">
+					No {utilityTab} utilities recorded.
+				</p>{:else}{#each visibleUtilities as utility (utility.id || utility.provider)}<div
 						class="row"
 					>
 						<div>

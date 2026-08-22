@@ -54,6 +54,11 @@
 			: date.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
 	};
 	const titleCase = (value: string) => value.replaceAll('_', ' ');
+	const deletePayment = async (id: string) => {
+		if (!property || !confirm('Delete this payment?')) return;
+		await new AppContainer().propertyService.deleteChild('payments', id);
+		property.payments = property.payments.filter((payment) => payment.id !== id);
+	};
 	const openEditor = (payment?: RentPayment) => {
 		editingId = payment?.id ?? '';
 		draft = {
@@ -129,6 +134,9 @@
 					</div>
 					<button class="button secondary" type="button" onclick={() => openEditor(payment)}
 						>Edit</button
+					>
+					<button class="button danger" type="button" onclick={() => deletePayment(payment.id)}
+						>Delete</button
 					>
 				</div>
 			{/each}

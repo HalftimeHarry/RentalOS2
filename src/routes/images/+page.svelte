@@ -53,6 +53,11 @@
 			uploading = false;
 		}
 	};
+	const deleteImage = async (id: string) => {
+		if (!property || !confirm('Delete this image?')) return;
+		await new AppContainer().propertyService.deleteChild('images', id);
+		property.imagesMetadata = property.imagesMetadata.filter((image) => image.id !== id);
+	};
 </script>
 
 <div class="topline">
@@ -108,7 +113,12 @@
 							{image.imageType || 'Property'}
 						</div>
 					</div>
-					<div class="amount">{image.fileName}</div>
+					<div>
+						<div class="amount">{image.fileName}</div>
+						<button class="button danger" type="button" onclick={() => deleteImage(image.id)}
+							>Delete</button
+						>
+					</div>
 				</div>{/each}{/if}
 	</section>
 {:else}

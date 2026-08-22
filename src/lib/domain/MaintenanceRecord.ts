@@ -4,6 +4,8 @@ export class MaintenanceRecord {
 	id = '';
 	rentalId = '';
 	vendorId = '';
+	vendor = '';
+	vendorName = '';
 	title = '';
 	description = '';
 	reportedDate = '';

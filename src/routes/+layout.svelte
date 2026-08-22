@@ -6,9 +6,9 @@
 
 	let { children } = $props();
 	const links: Array<[string, RouteId]> = [
-		['Dashboard', '/'],
+		['Overview', '/'],
 		['Rental', '/rental'],
-		['Rent', '/rent'],
+		['Rent Payments', '/rent'],
 		['Expenses', '/expenses'],
 		['Maintenance', '/maintenance'],
 		['Vendors', '/vendors'],

@@ -1,7 +1,12 @@
 import { Property } from '$lib/domain/Property';
+import type { MaintenanceRecord } from '$lib/domain/MaintenanceRecord';
 import type { Rental } from '$lib/domain/Rental';
 import type { UtilityCollection } from '$lib/domain/UtilityCollection';
-import type { ImageUpload, PropertyFiles } from '$lib/repositories/PropertyRepository';
+import type {
+	ChildCollection,
+	ImageUpload,
+	PropertyFiles
+} from '$lib/repositories/PropertyRepository';
 import { PropertyRepository } from '$lib/repositories/PropertyRepository';
 import type { PocketBaseProvider } from './PocketBaseProvider';
 
@@ -31,7 +36,7 @@ export class PocketBasePropertyRepository extends PropertyRepository {
 			if (!record) return new Property();
 			const detailResult = await this.client.collection('rental_details').getList(1, 1, {
 				filter: `property = "${record.id}"`,
-				expand: 'lease,utilities.durring,payments,maintenance'
+				expand: 'lease,utilities.durring,payments,maintenance.vendor'
 			});
 			const detail = detailResult.items[0] as Record<string, unknown> | undefined;
 			const expanded = (detail?.expand ?? {}) as Record<string, unknown>;
@@ -43,14 +48,42 @@ export class PocketBasePropertyRepository extends PropertyRepository {
 				const relation = Array.isArray(item.property) ? item.property[0] : item.property;
 				return relation === record.id;
 			});
+			const directLeases = await this.client
+				.collection('leases')
+				.getFullList()
+				.catch(() => []);
+			const propertyLeases = directLeases.filter((item) => item.property === record.id);
+			const directUtilities = await this.client
+				.collection('utilities')
+				.getFullList({ expand: 'durring' })
+				.catch(() => []);
+			const propertyUtilities = directUtilities.filter((item) => item.property === record.id);
 			const expenseRecords = await this.client
 				.collection('expenses')
 				.getFullList()
 				.catch(() => []);
+			const directMaintenance = await this.client
+				.collection('maintenance')
+				.getFullList({ expand: 'vendor' })
+				.catch(() => []);
+			const propertyMaintenance = directMaintenance.filter((item) => {
+				const relation = Array.isArray(item.property) ? item.property[0] : item.property;
+				return relation === record.id;
+			});
 			const propertyExpenses = expenseRecords.filter((item) => {
 				const relation = Array.isArray(item.property) ? item.property[0] : item.property;
 				return relation === record.id;
 			});
+			const childRecords = async (collection: string, expand = '') =>
+				(await this.client.collection(collection).getFullList(expand ? { expand } : {})).filter(
+					(item) => {
+						const relation = Array.isArray(item.property) ? item.property[0] : item.property;
+						return relation === record.id;
+					}
+				);
+			const propertyVendors = await childRecords('vendors');
+			const propertyImages = await childRecords('images');
+			const propertyDocuments = await childRecords('documents');
 			const related = (name: string) => {
 				const value = expanded[name];
 				return Array.isArray(value) ? value : value ? [value] : [];
@@ -62,15 +95,31 @@ export class PocketBasePropertyRepository extends PropertyRepository {
 				const collection = name === 'lease' ? 'leases' : name;
 				return Promise.all(relationIds.map((id) => this.client.collection(collection).getOne(id)));
 			};
-			const leases = await resolveRelated('lease', detail?.lease);
-			const utilities = await resolveRelated('utilities', detail?.utilities);
-			const relationPayments = await resolveRelated('payments', detail?.payments);
-			const maintenance = await resolveRelated('maintenance', detail?.maintenance);
+			const leases = propertyLeases.length
+				? propertyLeases
+				: await resolveRelated('lease', detail?.lease);
+			const utilities = propertyUtilities.length
+				? propertyUtilities
+				: await resolveRelated('utilities', detail?.utilities);
+			const relationPayments = propertyPayments.length
+				? propertyPayments
+				: await resolveRelated('payments', detail?.payments);
+			const maintenance = propertyMaintenance.length
+				? propertyMaintenance
+				: await resolveRelated('maintenance', detail?.maintenance);
+			const maintenanceWithVendors = maintenance.map((item) => {
+				const record = item as Record<string, unknown> & { expand?: Record<string, unknown> };
+				const vendor = record.expand?.vendor as Record<string, unknown> | undefined;
+				return { ...record, vendorName: typeof vendor?.name === 'string' ? vendor.name : '' };
+			});
 			return new Property({
 				...record,
-				payments: propertyPayments.length ? propertyPayments : relationPayments,
+				payments: relationPayments,
 				expenses: propertyExpenses,
-				maintenance,
+				maintenance: maintenanceWithVendors,
+				vendors: propertyVendors,
+				imagesMetadata: propertyImages,
+				documentsMetadata: propertyDocuments,
 				rentalData: {
 					...detail,
 					...leases[0],
@@ -96,6 +145,8 @@ export class PocketBasePropertyRepository extends PropertyRepository {
 		form.append('city', property.city);
 		form.append('state', property.state);
 		form.append('postalCode', property.postalCode);
+		form.append('bedrooms', String(property.bedrooms));
+		form.append('bathrooms', String(property.bathrooms));
 		files.documents?.forEach((file) => form.append('documents', file));
 		const record = property.id
 			? await this.client.collection('property').update<PropertyRecord>(property.id, form)
@@ -121,6 +172,24 @@ export class PocketBasePropertyRepository extends PropertyRepository {
 		await this.client
 			.collection('property')
 			.update(propertyId, { images: [...currentImages, image.id] });
+	}
+
+	async deleteChild(collection: ChildCollection, id: string): Promise<void> {
+		await this.client.collection(collection).delete(id);
+	}
+
+	async saveMaintenance(
+		propertyId: string,
+		maintenance: MaintenanceRecord
+	): Promise<MaintenanceRecord> {
+		const data = { ...maintenance } as Record<string, unknown>;
+		for (const key of ['id', 'created', 'updated', 'rentalId', 'vendorId', 'vendorName'])
+			delete data[key];
+		data.property = propertyId;
+		const record = maintenance.id
+			? await this.client.collection('maintenance').update(maintenance.id, data)
+			: await this.client.collection('maintenance').create(data);
+		return record as unknown as MaintenanceRecord;
 	}
 
 	private async replaceChildren(
@@ -170,6 +239,7 @@ export class PocketBasePropertyRepository extends PropertyRepository {
 			'leaseStatus'
 		])
 			delete rentalDetails[key];
+		delete rentalDetails.utilityCollections;
 		await this.client
 			.collection('rental_details')
 			.create({ property: propertyId, ...rentalDetails });
@@ -196,29 +266,6 @@ export class PocketBasePropertyRepository extends PropertyRepository {
 		}
 		for (const utility of property.rentalData.utilityCollections)
 			await this.client.collection('utilities').create({ property: propertyId, ...strip(utility) });
-		const rentalDetailsRecord = (await this.client.collection('rental_details').getFullList()).find(
-			(record) => {
-				const relation = Array.isArray(record.property) ? record.property[0] : record.property;
-				return relation === propertyId;
-			}
-		);
-		if (rentalDetailsRecord) {
-			const relatedIds = async (collection: string) => {
-				const records = await this.client.collection(collection).getFullList();
-				return records
-					.filter((record) => {
-						const relation = Array.isArray(record.property) ? record.property[0] : record.property;
-						return relation === propertyId;
-					})
-					.map((record) => record.id);
-			};
-			await this.client.collection('rental_details').update(rentalDetailsRecord.id, {
-				lease: await relatedIds('leases'),
-				utilities: await relatedIds('utilities'),
-				payments: await relatedIds('payments'),
-				maintenance: await relatedIds('maintenance')
-			});
-		}
 		for (const [index, file] of (files.images ?? []).entries()) {
 			const metadata = property.imagesMetadata[index] ?? {};
 			const form = new FormData();

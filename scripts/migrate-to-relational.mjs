@@ -194,31 +194,22 @@ const schemas = {
 		text('city'),
 		text('state'),
 		text('postalCode'),
+		number('bedrooms'),
+		number('bathrooms'),
 		relation('images', '', false),
 		file('documents')
 	],
 	rental_details: [
 		text('property', true),
-		text('propertyName'),
-		text('address'),
-		text('city'),
-		text('state'),
-		text('postalCode'),
 		select('status', ['active', 'inactive', 'maintenance']),
 		select('availability', ['available', 'occupied', 'unavailable']),
-		number('bedrooms'),
-		number('bathrooms'),
 		text('tenantFirstName'),
 		text('tenantLastName'),
 		text('tenantEmail'),
 		text('tenantPhone'),
 		text('emergencyContactName'),
 		text('emergencyContactPhone'),
-		text('notes'),
-		relation('lease', '', false),
-		relation('utilities', '', false),
-		relation('payments', '', false),
-		relation('maintenance', '', false)
+		text('notes')
 	],
 	leases: [
 		text('property', true),
@@ -432,6 +423,10 @@ try {
 			postalCode: imported.rental.postalCode
 		});
 	}
+	const existingRentalDetail = (await pb.collection('rental_details').getFullList()).find(
+		(record) =>
+			(Array.isArray(record.property) ? record.property[0] : record.property) === property.id
+	);
 	const embedded = property.rentalData
 		? {
 				rental: parseJson(property.rentalData, {}),
@@ -444,8 +439,8 @@ try {
 				documents: parseJson(property.documentsMetadata, [])
 			}
 		: imported;
-	const { rental, payments, expenses, maintenance, vendors, utilities, images, documents } =
-		embedded;
+	const rental = { ...(existingRentalDetail ?? {}), ...embedded.rental };
+	const { payments, expenses, maintenance, vendors, utilities, images, documents } = embedded;
 
 	await ensureCollection('property');
 	const childCollections = [
@@ -462,18 +457,15 @@ try {
 	for (const name of childCollections) await ensureCollection(name);
 	for (const name of childCollections) await ensureConfiguredCollection(name);
 	await ensureConfiguredCollection('property');
-	const hasChildren = async (name) => {
-		const records = await pb.collection(name).getFullList();
-		return records.some(
+	const propertyRecords = async (name) =>
+		(await pb.collection(name).getFullList()).filter(
 			(record) =>
 				(Array.isArray(record.property) ? record.property[0] : record.property) === property.id
 		);
-	};
 	const leaseRecords = await pb.collection('leases').getFullList();
 	const existingLease = leaseRecords.find((record) => record.property === property.id);
-	const leaseRecord =
-		existingLease ??
-		(await pb.collection('leases').create({
+	if (!existingLease)
+		await pb.collection('leases').create({
 			property: property.id,
 			leaseStartDate: rental.leaseStartDate,
 			leaseEndDate: rental.leaseEndDate,
@@ -482,42 +474,46 @@ try {
 			rentDueDay: rental.rentDueDay,
 			leaseStatus: rental.leaseStatus,
 			rentDue: rental.leaseStartDate
-		}));
+		});
 
-	const vendorIds = new Map();
-	if (!(await hasChildren('vendors')))
-		for (const vendor of vendors) {
+	const vendorIds = new Map(
+		(await propertyRecords('vendors')).map((vendor) => [vendor.name, vendor.id])
+	);
+	for (const vendor of vendors)
+		if (!vendorIds.has(vendor.name)) {
 			const created = await pb.collection('vendors').create({ property: property.id, ...vendor });
 			vendorIds.set(vendor.name, created.id);
 		}
-	const paymentRecords = (await pb.collection('payments').getFullList()).filter(
-		(record) => record.property === property.id
-	);
-	if (!(await hasChildren('payments')))
-		for (const item of payments)
+	const paymentRecords = await propertyRecords('payments');
+	for (const item of payments)
+		if (
+			!paymentRecords.some(
+				(record) => record.dueDate === item.dueDate && record.type === (item.type ?? 'rent')
+			)
+		)
 			paymentRecords.push(
-				await pb.collection('payments').create({ property: property.id, ...item })
+				await pb
+					.collection('payments')
+					.create({ property: property.id, ...item, type: item.type ?? 'rent' })
 			);
-	if (!(await hasChildren('expenses')))
-		for (const item of expenses)
+	for (const item of expenses)
+		if (
+			!(await propertyRecords('expenses')).some((record) => record.description === item.description)
+		)
 			await pb
 				.collection('expenses')
 				.create({ property: property.id, ...item, vendor: item.vendorId ?? '' });
-	const maintenanceRecords = (await pb.collection('maintenance').getFullList()).filter(
-		(record) => record.property === property.id
-	);
-	if (!(await hasChildren('maintenance')))
-		for (const item of maintenance)
+	const maintenanceRecords = await propertyRecords('maintenance');
+	for (const item of maintenance)
+		if (!maintenanceRecords.some((record) => record.title === item.title))
 			maintenanceRecords.push(
 				await pb
 					.collection('maintenance')
 					.create({ property: property.id, ...item, vendor: item.vendorId ?? '' })
 			);
-	const utilityRecords = (await pb.collection('utilities').getFullList()).filter(
-		(record) => record.property === property.id
-	);
-	if (!(await hasChildren('utilities')))
-		for (const item of utilities)
+	const utilityRecords = await propertyRecords('utilities');
+	for (const item of utilities)
+		if (!utilityRecords.some((record) => record.service === item.service))
 			utilityRecords.push(
 				await pb.collection('utilities').create({
 					property: property.id,
@@ -525,16 +521,18 @@ try {
 					durring: paymentRecords.map((record) => record.id)
 				})
 			);
-	if (!(await hasChildren('images')))
-		for (const item of images)
+	const imageRecords = await propertyRecords('images');
+	for (const item of images)
+		if (!imageRecords.some((record) => record.fileName === item.fileName))
 			await pb.collection('images').create({
 				property: property.id,
 				...item,
 				maintenance: item.maintenanceId ?? '',
 				expense: item.expenseId ?? ''
 			});
-	if (!(await hasChildren('documents')))
-		for (const item of documents)
+	const documentRecords = await propertyRecords('documents');
+	for (const item of documents)
+		if (!documentRecords.some((record) => record.fileName === item.fileName))
 			await pb.collection('documents').create({
 				property: property.id,
 				...item,
@@ -542,7 +540,23 @@ try {
 				expense: item.expenseId ?? ''
 			});
 	const rentalDetails = { ...rental };
+	await pb.collection('property').update(property.id, {
+		name: rental.propertyName || property.name,
+		address: rental.address || property.address,
+		city: rental.city || property.city,
+		state: rental.state || property.state,
+		postalCode: rental.postalCode || property.postalCode,
+		bedrooms: Number(rental.bedrooms ?? property.bedrooms ?? 0),
+		bathrooms: Number(rental.bathrooms ?? property.bathrooms ?? 0)
+	});
 	for (const field of [
+		'propertyName',
+		'address',
+		'city',
+		'state',
+		'postalCode',
+		'bedrooms',
+		'bathrooms',
 		'leaseStartDate',
 		'leaseEndDate',
 		'monthlyRent',
@@ -552,15 +566,8 @@ try {
 	])
 		delete rentalDetails[field];
 	const existingRentalDetails = await pb.collection('rental_details').getFullList();
-	const rentalDetailsRecord =
-		existingRentalDetails.find((record) => record.property === property.id) ??
-		(await pb.collection('rental_details').create({ property: property.id, ...rentalDetails }));
-	await pb.collection('rental_details').update(rentalDetailsRecord.id, {
-		lease: leaseRecord.id,
-		utilities: utilityRecords.map((record) => record.id),
-		payments: paymentRecords.map((record) => record.id),
-		maintenance: maintenanceRecords.map((record) => record.id)
-	});
+	if (!existingRentalDetails.some((record) => record.property === property.id))
+		await pb.collection('rental_details').create({ property: property.id, ...rentalDetails });
 
 	const propertyCollection = await pb.collections.getOne('property');
 	const propertyFields = propertyCollection.fields.filter(

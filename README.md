@@ -53,3 +53,5 @@ npm run seed
 ```
 
 The importer upserts one property record, uses the latest tenant row for the current rental data, converts rent payment dates into payment records, maps service rows to vendors and maintenance records, and preserves exported document/image URLs as metadata. It does not download remote files or place file contents inside JSON. Actual files can be uploaded later through the PocketBase `images` and `documents` fields.
+
+Seeding is additive and non-destructive. Existing leases, payments, expenses, maintenance records, vendors, utilities, images, documents, and manually edited lease data are preserved. Records are added only when an equivalent property-linked record is not already present.
