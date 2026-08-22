@@ -22,7 +22,6 @@
 		leaseStartDate: '',
 		leaseEndDate: '',
 		leaseStatus: 'active',
-		rentDueDay: 1,
 		monthlyRent: 0,
 		securityDeposit: 0
 	});
@@ -80,7 +79,6 @@
 			leaseStartDate: rental.leaseStartDate,
 			leaseEndDate: rental.leaseEndDate,
 			leaseStatus: rental.leaseStatus,
-			rentDueDay: rental.rentDueDay,
 			monthlyRent: rental.monthlyRent,
 			securityDeposit: rental.securityDeposit
 		};
@@ -96,7 +94,6 @@
 			property.rentalData.leaseEndDate = draftLease.leaseEndDate;
 			property.rentalData.leaseStatus =
 				draftLease.leaseStatus as typeof property.rentalData.leaseStatus;
-			property.rentalData.rentDueDay = Number(draftLease.rentDueDay);
 			property.rentalData.monthlyRent = Number(draftLease.monthlyRent);
 			property.rentalData.securityDeposit = Number(draftLease.securityDeposit);
 			property = await new AppContainer().propertyService.saveProperty(property);
@@ -184,6 +181,35 @@
 		utilityPage * utilitiesPerPage,
 		(utilityPage + 1) * utilitiesPerPage
 	)}
+	{@const rentalRecordDetails = [
+		{ label: 'id', value: rental.id || '—' },
+		{ label: 'property', value: property.name || rental.propertyName || '—' },
+		{ label: 'status', value: rental.status || '—' },
+		{ label: 'availability', value: rental.availability || '—' },
+		{ label: 'tenantFirstName', value: rental.tenantFirstName || '—' },
+		{ label: 'tenantLastName', value: rental.tenantLastName || '—' },
+		{ label: 'tenantEmail', value: rental.tenantEmail || '—' },
+		{ label: 'tenantPhone', value: rental.tenantPhone || '—' },
+		{ label: 'emergencyContactName', value: rental.emergencyContactName || '—' },
+		{ label: 'emergencyContactPhone', value: rental.emergencyContactPhone || '—' },
+		{ label: 'notes', value: rental.notes || '—' },
+		{ label: 'lease', value: rental.id || '—' },
+		{
+			label: 'utilities',
+			value:
+				rental.utilityCollections.length > 0
+					? rental.utilityCollections.map((utility) => utility.id || utility.provider).filter(Boolean).join(', ')
+					: '—'
+		},
+		{
+			label: 'payments',
+			value: property.payments.length > 0 ? property.payments.map((payment) => payment.id).filter(Boolean).join(', ') : '—'
+		},
+		{
+			label: 'maintenance',
+			value: property.maintenance.length > 0 ? property.maintenance.map((item) => item.id).filter(Boolean).join(', ') : '—'
+		}
+	]}
 	<div class="topline">
 		<div>
 			<div class="eyebrow">The one property</div>
@@ -362,6 +388,19 @@
 					</div>{/each}{/if}
 		</section>
 		<section class="panel">
+			<div class="panel-heading">
+				<h2>Edit rental_details record</h2>
+			</div>
+			<div class="record-grid">
+				{#each rentalRecordDetails as detail}
+					<div class="record-row">
+						<span>{detail.label}</span>
+						<strong>{detail.value}</strong>
+					</div>
+				{/each}
+			</div>
+		</section>
+		<section class="panel">
 			<h2>Notes</h2>
 			<p class="subtitle" style="margin-top: 14px">{rental.notes || 'No notes recorded.'}</p>
 		</section>
@@ -395,14 +434,6 @@
 								>Month to month</option
 							></select
 						></label
-					>
-					<label
-						>Rent due day<input
-							type="number"
-							min="1"
-							max="31"
-							bind:value={draftLease.rentDueDay}
-						/></label
 					>
 					<label
 						>Monthly rent<input

@@ -3,7 +3,11 @@
 	import { env } from '$env/dynamic/public';
 	import { AppContainer } from '$lib/application/AppContainer';
 	import type { Property } from '$lib/domain/Property';
-	import { buildUpcomingLeaseRecord } from '$lib/repositories/PropertyRepository';
+	import {
+		buildUpcomingLeaseRecord,
+		canUploadDamageReport,
+		isLeaseMoveInReady
+	} from '$lib/repositories/PropertyRepository';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 
@@ -28,7 +32,11 @@
 	let moveInDate = $state('');
 	let damageReportNotes = $state('');
 	let damageReportFile = $state<File | null>(null);
-	let damageReportUploading = $state(false);
+	let damageReportUploading: 'starting' | 'ending' | null = $state(null);
+	let startingDamageReportFile = $state<File | null>(null);
+	let startingDamageReportNotes = $state('');
+	let endingDamageReportFile = $state<File | null>(null);
+	let endingDamageReportNotes = $state('');
 	let toastTimer: number | undefined;
 	const container = new AppContainer();
 	const isAdmin = () => container.accountService.currentUser()?.role === 'admin';
@@ -133,21 +141,30 @@
 		signedLeaseFile = (event.currentTarget as HTMLInputElement).files?.[0] ?? null;
 	};
 
+	const normalizeDateOnly = (value: string) => {
+		if (!value) return '';
+		const trimmed = value.trim();
+		const match = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
+		return match ? match[1] : trimmed;
+	};
+
 	const formatDateForDisplay = (value: string) => {
-		if (!value) return 'Not scheduled';
-		const normalized = value.includes('T') ? value : `${value}T00:00:00`;
-		const time = new Date(normalized);
-		if (Number.isNaN(time.getTime())) return value;
-		return time.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+		const normalized = normalizeDateOnly(value);
+		if (!normalized) return 'Not scheduled';
+		const [year, month, day] = normalized.split('-').map(Number);
+		if (!year || !month || !day) return normalized;
+		const date = new Date(year, month - 1, day);
+		return date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 	};
 
 	const formatLeaseDateLocal = (value: string) => {
-		if (!value) return 'Not scheduled';
-		const date = new Date(value);
-		if (Number.isNaN(date.getTime())) return value;
+		const normalized = normalizeDateOnly(value);
+		if (!normalized) return 'Not scheduled';
+		const [year, month, day] = normalized.split('-').map(Number);
+		if (!year || !month || !day) return normalized;
+		const date = new Date(year, month - 1, day);
 		return new Intl.DateTimeFormat('en-US', {
-			timeZone: 'America/Los_Angeles',
-			month: 'long',
+			month: 'short',
 			day: 'numeric',
 			year: 'numeric'
 		}).format(date);
@@ -163,6 +180,19 @@
 		}).format(numericValue);
 	};
 
+	const formatCompactDate = (value: string) => {
+		const normalized = normalizeDateOnly(value);
+		if (!normalized) return 'Not scheduled';
+		const [year, month, day] = normalized.split('-').map(Number);
+		if (!year || !month || !day) return normalized;
+		const date = new Date(year, month - 1, day);
+		return new Intl.DateTimeFormat('en-US', {
+			month: 'short',
+			day: 'numeric',
+			year: 'numeric'
+		}).format(date);
+	};
+
 	const getScheduledMoveInDate = () => {
 		const upcomingLeaseDate = property?.rentalData?.leaseStatus === 'upcoming'
 			? property.rentalData.leaseStartDate
@@ -171,29 +201,113 @@
 	};
 
 	const getMoveInDateSelected = () => {
-		return hasMoveInDateBeenSet() && Boolean(moveInDate || property?.rentalData?.leaseStartDate);
+		const leaseStatus = property?.rentalData?.leaseStatus ?? '';
+		const leaseDate = getScheduledMoveInDate();
+		const realState = isLeaseMoveInReady(leaseStatus, leaseDate);
+		if (typeof window !== 'undefined') {
+			if (realState) {
+				window.sessionStorage.setItem('leaseMoveInDateSet', 'true');
+				return true;
+			}
+			window.sessionStorage.setItem('leaseMoveInDateSet', 'false');
+		}
+		return false;
+	};
+
+	const getImportantDocLinks = () => {
+		const seedEntries = Array.isArray(property?.rentalData?.important_docs)
+			? property.rentalData.important_docs
+			: [];
+		const docs = property?.documentsMetadata ?? [];
+		const entries = seedEntries
+			.map((entry) => {
+				const rawValue = String(entry ?? '').trim();
+				if (!rawValue) return null;
+				const document = docs.find((item) => {
+					const documentId = String(item.id ?? '').toLowerCase();
+					const type = (item.documentType ?? '').toLowerCase();
+					const title = (item.title ?? '').toLowerCase();
+					const fileName = (item.fileName ?? '').toLowerCase();
+					const value = rawValue.toLowerCase();
+					return (
+						documentId === value ||
+						type.includes(value) ||
+						title.includes(value) ||
+						fileName.includes(value)
+					);
+				});
+				if (!document) return { label: rawValue, href: '' };
+				const href = documentUrl(document);
+				return href ? { label: document.title || document.documentType || rawValue, href } : null;
+			})
+			.filter(
+				(item): item is { label: string; href: string } =>
+					item !== null && item !== undefined && Boolean(item.href)
+			);
+
+		if (entries.length) return entries;
+
+		return docs
+			.filter((doc) => {
+				const type = (doc.documentType ?? '').toLowerCase();
+				const title = (doc.title ?? '').toLowerCase();
+				return type.includes('credit') || type.includes('lease') || type.includes('damage') || title.includes('credit') || title.includes('lease') || title.includes('damage');
+			})
+			.map((doc) => ({
+				label: doc.title || doc.documentType || 'Document',
+				href: documentUrl(doc)
+			}))
+			.filter((item) => item.href);
 	};
 
 	const getLeaseRecordDetails = () => [
 		{ label: 'Id', value: property?.rentalData?.id || '—' },
 		{ label: 'Property', value: property?.name || '—' },
-		{ label: 'Lease start date', value: formatLeaseDateLocal(property?.rentalData?.leaseStartDate ?? '') },
-		{ label: 'Lease end date', value: formatLeaseDateLocal(property?.rentalData?.leaseEndDate ?? '') },
+		{ label: 'Lease start date', value: formatCompactDate(property?.rentalData?.leaseStartDate ?? '') },
+		{ label: 'Lease end date', value: formatCompactDate(property?.rentalData?.leaseEndDate ?? '') },
 		{ label: 'Monthly rent', value: formatCurrency(property?.rentalData?.monthlyRent) },
 		{ label: 'Security deposit', value: formatCurrency(property?.rentalData?.securityDeposit) },
 		{ label: 'Lease status', value: property?.rentalData?.leaseStatus ?? '—' },
-		{ label: 'Rent due', value: formatLeaseDateLocal(property?.rentalData?.rentDue ?? property?.rentalData?.leaseStartDate ?? '') },
-		{ label: 'Important docs', value: Array.isArray(property?.rentalData?.important_docs) ? property.rentalData.important_docs.join(', ') : '—' }
+		{ label: 'Rent due', value: formatCompactDate(property?.rentalData?.rentDue ?? property?.rentalData?.leaseStartDate ?? '') },
+		{ label: 'Important docs', value: getImportantDocLinks() }
 	];
 
 	const isLeaseActive = () => (property?.rentalData?.leaseStatus ?? '').toLowerCase() === 'active';
+	const canSubmitDamageReport = () => canUploadDamageReport(property?.rentalData?.leaseStatus ?? '');
 
 	const chooseDamageReportFile = (event: Event) => {
 		damageReportFile = (event.currentTarget as HTMLInputElement).files?.[0] ?? null;
 	};
 
-	const submitDamageReport = async () => {
-		if (!damageReportFile || !property) {
+	const chooseStartingDamageReportFile = (event: Event) => {
+		startingDamageReportFile = (event.currentTarget as HTMLInputElement).files?.[0] ?? null;
+	};
+
+	const chooseEndingDamageReportFile = (event: Event) => {
+		endingDamageReportFile = (event.currentTarget as HTMLInputElement).files?.[0] ?? null;
+	};
+
+	const findDamageReportDocument = (documentType: string) =>
+		property?.documentsMetadata.find((item) => {
+			const type = (item.documentType ?? '').toLowerCase();
+			const title = (item.title ?? '').toLowerCase();
+			return type === documentType || title.includes(documentType.replace('_', ' '));
+		});
+
+	const getDamageReportNote = (documentType: string) => findDamageReportDocument(documentType)?.notes?.trim() ?? '';
+	const getDamageReportUrl = (documentType: string) => {
+		const document = findDamageReportDocument(documentType);
+		return document ? documentUrl(document) : '';
+	};
+	const hasDamageReportRecord = (documentType: string) => Boolean(findDamageReportDocument(documentType));
+
+	const submitDamageReport = async (recordType: 'starting' | 'ending' = 'starting') => {
+		if (damageReportUploading && damageReportUploading !== recordType) return;
+		const file = recordType === 'starting' ? startingDamageReportFile : endingDamageReportFile;
+		const notes = recordType === 'starting' ? startingDamageReportNotes : endingDamageReportNotes;
+		const documentType = recordType === 'starting' ? 'starting_damage_report' : 'ending_damage_report';
+		const title = recordType === 'starting' ? 'Starting damage report' : 'Ending damage report';
+		if (!file || !property) {
 			error = 'Select a damage report PDF before submitting.';
 			return;
 		}
@@ -204,38 +318,36 @@
 			return;
 		}
 
-		damageReportUploading = true;
+		damageReportUploading = recordType;
 		error = '';
 		try {
-			await container.propertyService.uploadDamageReport(property.id, currentUser.id, damageReportFile, damageReportNotes);
+			await container.propertyService.uploadDamageReport(property.id, currentUser.id, file, notes, {
+				title,
+				documentType
+			});
 			property = await container.propertyService.getProperty();
-			damageReportFile = null;
-			damageReportNotes = '';
-			showToast('Damage report uploaded. The lease is now active.');
+			if (recordType === 'starting') {
+				startingDamageReportFile = null;
+				startingDamageReportNotes = '';
+			} else {
+				endingDamageReportFile = null;
+				endingDamageReportNotes = '';
+			}
+			showToast(`${title} uploaded.`);
 			steps = buildStatusSteps();
 			const activeStep = steps.find((step) => step.state === 'current') ?? steps[0];
 			currentStep = activeStep?.title ?? 'Credit review';
-		} catch {
-			error = 'We could not submit the damage report.';
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'We could not submit the damage report.';
 		} finally {
-			damageReportUploading = false;
+			damageReportUploading = null;
 		}
 	};
 
 	const hasMoveInDateBeenSet = () => {
-		const leaseStatus = property?.rentalData?.leaseStatus?.toLowerCase?.() ?? '';
-		const leaseStartDate = getScheduledMoveInDate();
-		const hasUpcomingDate = leaseStatus === 'upcoming' && Boolean(leaseStartDate);
-		if (typeof window !== 'undefined') {
-			if (hasUpcomingDate) {
-				window.sessionStorage.setItem('leaseMoveInDateSet', 'true');
-				return true;
-			}
-			if (window.sessionStorage.getItem('leaseMoveInDateSet') === 'true' && !hasUpcomingDate) {
-				window.sessionStorage.setItem('leaseMoveInDateSet', 'false');
-			}
-		}
-		return hasUpcomingDate;
+		const leaseStatus = property?.rentalData?.leaseStatus ?? '';
+		const leaseDate = getScheduledMoveInDate();
+		return isLeaseMoveInReady(leaseStatus, leaseDate);
 	};
 
 	const openMoveInModal = () => {
@@ -303,13 +415,14 @@
 		const hasApprovedReview = creditReviewApproved && hasCreditReport;
 		const signedLeaseUploaded = hasSignedLeaseUploaded();
 		const leaseActive = isLeaseActive();
-		const moveInDateSelected = getMoveInDateSelected() || leaseActive;
-		const leaseApproved = signedLeaseUploaded;
-		const moveInReady = leaseApproved && moveInDateSelected;
 		const scheduledMoveInDate = getScheduledMoveInDate();
+		const hasMoveInDate = Boolean(scheduledMoveInDate && scheduledMoveInDate.trim());
+		const leaseApproved = signedLeaseUploaded;
+		const leaseStatusStepState = leaseActive ? 'done' : hasMoveInDate ? 'done' : leaseApproved ? 'current' : 'upcoming';
+		const moveInReadyState = leaseActive ? 'done' : hasMoveInDate ? 'current' : 'upcoming';
 		const leaseLabel =
-			moveInDateSelected
-				? 'Approved for occupancy'
+			hasMoveInDate
+				? `Approved for occupancy on ${formatLeaseDateLocal(scheduledMoveInDate)}.`
 				: leaseApproved
 					? 'Set move-in date to continue.'
 					: leaseStatus === 'upcoming'
@@ -319,7 +432,7 @@
 							: 'Lease is in progress';
 		const moveInText = leaseActive
 			? 'The lease is active and move-in is complete.'
-			: moveInDateSelected
+			: hasMoveInDate
 				? `Move-in is scheduled for ${formatLeaseDateLocal(scheduledMoveInDate)}.`
 				: 'Set the move-in date to continue.';
 
@@ -344,19 +457,17 @@
 			},
 			{
 				title: 'Lease status',
-				detail: moveInDateSelected
-					? `Approved for occupancy on ${formatDateForDisplay(property?.rentalData?.leaseStartDate ?? '')}.`
-					: leaseLabel,
-				state: moveInDateSelected ? 'done' : leaseApproved ? 'current' : 'upcoming'
+				detail: leaseLabel,
+				state: leaseStatusStepState
 			},
 			{
 				title: 'Move-in ready',
 				detail: leaseActive
 					? 'The lease is active and the move-in checklist is complete.'
-					: moveInDateSelected
+					: hasMoveInDate
 						? moveInText
 						: 'Final steps will be shared after approval.',
-				state: leaseActive ? 'done' : moveInDateSelected ? 'current' : 'upcoming'
+				state: moveInReadyState
 			}
 		];
 
@@ -378,8 +489,8 @@
 			if (typeof window !== 'undefined' && !window.sessionStorage.getItem('leaseMoveInDateSet')) {
 				window.sessionStorage.setItem('leaseMoveInDateSet', 'false');
 			}
-			if (property?.rentalData?.leaseStatus !== 'upcoming') {
-				window.sessionStorage.setItem('leaseMoveInDateSet', 'false');
+			if (property?.rentalData?.leaseStatus === 'active') {
+				window.sessionStorage.setItem('leaseMoveInDateSet', 'true');
 			}
 			steps = buildStatusSteps();
 			const activeStep = steps.find((step) => step.state === 'current') ?? steps[0];
@@ -463,29 +574,77 @@
 							</div>
 						{:else if step.title === 'Move-in ready' && (getMoveInDateSelected() || isLeaseActive())}
 							<p>{step.detail}</p>
-							{#if !isLeaseActive()}
-								<div class="damage-report-form">
-									<label class="field-label">
-										<span>Damage report notes</span>
-										<textarea bind:value={damageReportNotes} rows="4" placeholder="Add any move-in notes or concerns..."></textarea>
-									</label>
-									<div class="upload-row">
-										<input type="file" accept="application/pdf" onchange={chooseDamageReportFile} />
-										<button type="button" class="primary-button" onclick={submitDamageReport} disabled={damageReportUploading || !damageReportFile}>
-											{damageReportUploading ? 'Uploading...' : 'Upload damage report'}
-										</button>
-									</div>
-								</div>
-							{:else}
-								<div class="lease-record-details">
-									<h4>Edit leases record</h4>
-									<div class="lease-record-grid">
-										{#each getLeaseRecordDetails() as detail}
-											<div class="lease-record-row">
-												<span>{detail.label}</span>
+							<div class="lease-record-details">
+								<h4>Edit leases record</h4>
+								<div class="lease-record-grid">
+									{#each getLeaseRecordDetails() as detail}
+										<div class="lease-record-row">
+											<span>{detail.label}</span>
+											{#if detail.label === 'Important docs' && Array.isArray(detail.value)}
+												<div class="important-doc-links">
+													{#each detail.value as link}
+														<a href={link.href} target="_blank" rel="noreferrer">{link.label}</a>
+													{/each}
+												</div>
+											{:else}
 												<strong>{detail.value}</strong>
+											{/if}
+										</div>
+									{/each}
+								</div>
+							</div>
+							{#if canSubmitDamageReport()}
+								<div class="damage-report-form">
+									<div class="damage-report-row">
+										<div class="damage-report-header">
+											<strong>Starting damage report</strong>
+											<div class="status-cluster">
+												{#if hasDamageReportRecord('starting_damage_report')}
+													<a class="status-pill status-pill-link" href={getDamageReportUrl('starting_damage_report')} target="_blank" rel="noreferrer">Has record</a>
+												{:else}
+													<span class="status-pill">Missing</span>
+												{/if}
+												{#if hasDamageReportRecord('starting_damage_report') && getDamageReportNote('starting_damage_report')}
+													<span class="status-note">{getDamageReportNote('starting_damage_report')}</span>
+												{/if}
 											</div>
-										{/each}
+										</div>
+										<label class="field-label">
+											<span>Notes</span>
+											<textarea bind:value={startingDamageReportNotes} rows="3" placeholder="Add any move-in condition notes..."></textarea>
+										</label>
+										<div class="upload-row">
+											<input type="file" accept="application/pdf" onchange={chooseStartingDamageReportFile} />
+											<button type="button" class="primary-button" onclick={() => submitDamageReport('starting')} disabled={damageReportUploading !== null || !startingDamageReportFile}>
+												{damageReportUploading === 'starting' ? 'Uploading...' : 'Upload starting report'}
+											</button>
+										</div>
+									</div>
+
+									<div class="damage-report-row">
+										<div class="damage-report-header">
+											<strong>Ending damage report</strong>
+											<div class="status-cluster">
+												{#if hasDamageReportRecord('ending_damage_report')}
+													<a class="status-pill status-pill-link" href={getDamageReportUrl('ending_damage_report')} target="_blank" rel="noreferrer">Has record</a>
+												{:else}
+													<span class="status-pill">Missing</span>
+												{/if}
+												{#if hasDamageReportRecord('ending_damage_report') && getDamageReportNote('ending_damage_report')}
+													<span class="status-note">{getDamageReportNote('ending_damage_report')}</span>
+												{/if}
+											</div>
+										</div>
+										<label class="field-label">
+											<span>Notes</span>
+											<textarea bind:value={endingDamageReportNotes} rows="3" placeholder="Add any move-out condition notes..."></textarea>
+										</label>
+										<div class="upload-row">
+											<input type="file" accept="application/pdf" onchange={chooseEndingDamageReportFile} />
+											<button type="button" class="primary-button" onclick={() => submitDamageReport('ending')} disabled={damageReportUploading !== null || !endingDamageReportFile}>
+												{damageReportUploading === 'ending' ? 'Uploading...' : 'Upload ending report'}
+											</button>
+										</div>
 									</div>
 								</div>
 							{/if}
@@ -671,29 +830,77 @@
 										</div>
 									{:else if step.title === 'Move-in ready' && (getMoveInDateSelected() || isLeaseActive())}
 										<p>{step.detail}</p>
-										{#if !isLeaseActive()}
-											<div class="damage-report-form">
-												<label class="field-label">
-													<span>Damage report notes</span>
-													<textarea bind:value={damageReportNotes} rows="4" placeholder="Add any move-in notes or concerns..."></textarea>
-												</label>
-												<div class="upload-row">
-													<input type="file" accept="application/pdf" onchange={chooseDamageReportFile} />
-													<button type="button" class="primary-button" onclick={submitDamageReport} disabled={damageReportUploading || !damageReportFile}>
-														{damageReportUploading ? 'Uploading...' : 'Upload damage report'}
-													</button>
-												</div>
-											</div>
-										{:else}
-											<div class="lease-record-details">
-												<h4>Edit leases record</h4>
-												<div class="lease-record-grid">
-													{#each getLeaseRecordDetails() as detail}
-														<div class="lease-record-row">
-															<span>{detail.label}</span>
+										<div class="lease-record-details">
+											<h4>Edit leases record</h4>
+											<div class="lease-record-grid">
+												{#each getLeaseRecordDetails() as detail}
+													<div class="lease-record-row">
+														<span>{detail.label}</span>
+														{#if detail.label === 'Important docs' && Array.isArray(detail.value)}
+															<div class="important-doc-links">
+																{#each detail.value as link}
+																	<a href={link.href} target="_blank" rel="noreferrer">{link.label}</a>
+																{/each}
+															</div>
+														{:else}
 															<strong>{detail.value}</strong>
+														{/if}
+													</div>
+												{/each}
+											</div>
+										</div>
+										{#if canSubmitDamageReport()}
+											<div class="damage-report-form">
+												<div class="damage-report-row">
+													<div class="damage-report-header">
+														<strong>Starting damage report</strong>
+														<div class="status-cluster">
+															{#if hasDamageReportRecord('starting_damage_report')}
+																<a class="status-pill status-pill-link" href={getDamageReportUrl('starting_damage_report')} target="_blank" rel="noreferrer">Has record</a>
+															{:else}
+																<span class="status-pill">Missing</span>
+															{/if}
+															{#if hasDamageReportRecord('starting_damage_report') && getDamageReportNote('starting_damage_report')}
+																<span class="status-note">{getDamageReportNote('starting_damage_report')}</span>
+															{/if}
 														</div>
-													{/each}
+													</div>
+													<label class="field-label">
+														<span>Notes</span>
+														<textarea bind:value={startingDamageReportNotes} rows="3" placeholder="Add any move-in condition notes..."></textarea>
+													</label>
+													<div class="upload-row">
+														<input type="file" accept="application/pdf" onchange={chooseStartingDamageReportFile} />
+														<button type="button" class="primary-button" onclick={() => submitDamageReport('starting')} disabled={damageReportUploading !== null || !startingDamageReportFile}>
+															{damageReportUploading === 'starting' ? 'Uploading...' : 'Upload starting report'}
+														</button>
+													</div>
+												</div>
+
+												<div class="damage-report-row">
+													<div class="damage-report-header">
+														<strong>Ending damage report</strong>
+														<div class="status-cluster">
+															{#if hasDamageReportRecord('ending_damage_report')}
+																<a class="status-pill status-pill-link" href={getDamageReportUrl('ending_damage_report')} target="_blank" rel="noreferrer">Has record</a>
+															{:else}
+																<span class="status-pill">Missing</span>
+															{/if}
+															{#if hasDamageReportRecord('ending_damage_report') && getDamageReportNote('ending_damage_report')}
+																<span class="status-note">{getDamageReportNote('ending_damage_report')}</span>
+															{/if}
+														</div>
+													</div>
+													<label class="field-label">
+														<span>Notes</span>
+														<textarea bind:value={endingDamageReportNotes} rows="3" placeholder="Add any move-out condition notes..."></textarea>
+													</label>
+													<div class="upload-row">
+														<input type="file" accept="application/pdf" onchange={chooseEndingDamageReportFile} />
+														<button type="button" class="primary-button" onclick={() => submitDamageReport('ending')} disabled={damageReportUploading !== null || !endingDamageReportFile}>
+															{damageReportUploading === 'ending' ? 'Uploading...' : 'Upload ending report'}
+														</button>
+													</div>
 												</div>
 											</div>
 										{/if}
@@ -747,6 +954,18 @@
 		padding: 28px;
 	}
 
+	.important-doc-links {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+	}
+
+	.important-doc-links a {
+		color: #1c6e4a;
+		font-weight: 600;
+		text-decoration: underline;
+	}
+
 	.lease-record-details {
 		background: #f6faf7;
 		border: 1px solid #dfeee5;
@@ -789,6 +1008,54 @@
 		font-weight: 700;
 		text-align: right;
 		word-break: break-word;
+	}
+
+	.damage-report-header {
+		align-items: flex-start;
+		display: flex;
+		gap: 12px;
+		justify-content: space-between;
+	}
+
+	.status-cluster {
+		align-items: center;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		justify-content: flex-end;
+	}
+
+	.status-pill {
+		background: #e8f6ef;
+		border: 1px solid #bfe7c9;
+		border-radius: 999px;
+		color: #1f6b46;
+		display: inline-flex;
+		font-size: 0.72rem;
+		font-weight: 700;
+		padding: 6px 10px;
+	}
+
+	.status-pill-link {
+		text-decoration: none;
+	}
+
+	.status-pill-link:hover {
+		text-decoration: underline;
+	}
+
+	.status-note {
+		background: #f5f6f7;
+		border: 1px solid #e5e7eb;
+		border-radius: 999px;
+		color: #374151;
+		font-size: 0.72rem;
+		line-height: 1.4;
+		max-width: 240px;
+		overflow: hidden;
+		padding: 6px 10px;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.status-header {

@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { Property } from './Property';
 import {
 	buildUpcomingLeaseRecord,
+	canUploadDamageReport,
 	choosePrimaryLeaseRecord,
+	isLeaseMoveInReady,
 	resolveLeaseRecordToActivate
 } from '$lib/repositories/PropertyRepository';
 
@@ -57,6 +59,20 @@ describe('Property aggregate', () => {
 		const property = new Property({ rentalData: { id: 'upcoming-id', leaseStatus: 'upcoming' } });
 
 		expect(resolveLeaseRecordToActivate(property, [activeLease, upcomingLease])).toEqual(upcomingLease);
+	});
+
+	it('requires a real move-in date before a lease can be marked ready', () => {
+		expect(isLeaseMoveInReady('upcoming', '')).toBe(false);
+		expect(isLeaseMoveInReady('upcoming', '2026-09-30')).toBe(true);
+		expect(isLeaseMoveInReady('active', '2026-09-30')).toBe(true);
+		expect(isLeaseMoveInReady('', '')).toBe(false);
+	});
+
+	it('keeps the damage report workflow available once the lease is active', () => {
+		expect(canUploadDamageReport('active')).toBe(true);
+		expect(canUploadDamageReport('upcoming')).toBe(true);
+		expect(canUploadDamageReport('expired')).toBe(false);
+		expect(canUploadDamageReport('')).toBe(false);
 	});
 
 	it('reports availability from the aggregate root', () => {

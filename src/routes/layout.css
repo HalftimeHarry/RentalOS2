@@ -377,9 +377,9 @@ body {
 	aspect-ratio: 16 / 9;
 	overflow: hidden;
 	position: relative;
-	transform: scale(0.8);
-	transform-origin: center top;
-	width: 100%;
+	margin: 0 auto;
+	width: 60%;
+	max-width: 860px;
 }
 .renter-gallery img {
 	display: block;
@@ -426,16 +426,16 @@ body {
 }
 .renter-gallery-address {
 	color: #53645d;
-	font-size: 1.23rem;
+	font-size: 1.08rem;
 	line-height: 1.45;
-	margin: -80px 0 0;
+	margin: 8px 0 0;
 	padding: 0 0 10px;
 	text-align: center;
 }
 
 @media (min-width: 801px) {
 	.renter-gallery-address {
-		margin-top: -120px;
+		margin-top: 10px;
 	}
 }
 .renter-content {

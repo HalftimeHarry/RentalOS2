@@ -41,7 +41,7 @@
 </script>
 
 <svelte:head
-	><link rel="icon" href={favicon} /><title>RentalOS2 | One rental, clearly managed</title
+	><link rel="icon" href={favicon} /><title>2728 B Street #102, San Diego, CA, 92102 | Single-property command center</title
 	></svelte:head
 >
 
@@ -51,21 +51,23 @@
 	<div class="shell">
 		<aside class="sidebar">
 			<div>
-				<div class="brand">RentalOS2</div>
-				<div class="brand-note">Single-property command center</div>
+				<div class="brand">2728 B Street #102</div>
+				<div class="brand-note">San Diego, CA, 92102</div>
 			</div>
 			<nav class="nav" aria-label="Primary navigation">
-				{#each links as [label, href] (href)}<a
-						href={resolve(href)}
-						class:active={page.url.pathname === href}>{label}</a
-					>{/each}
+				{#each links as [label, href] (href)}
+					{#if label === 'Lease Status'}
+						<a href={resolve(href)} class:active={page.url.pathname === href}>{label}</a>
+						{#if isAdminUser()}
+							<button class="logout-button" type="button" onclick={logout}>Log out</button>
+						{/if}
+					{:else}
+						<a href={resolve(href)} class:active={page.url.pathname === href}>{label}</a>
+					{/if}
+				{/each}
 			</nav>
 			<div class="sidebar-footer">
-				One home. One complete view.<br />PocketBase-ready records.<button
-					class="logout-button"
-					type="button"
-					onclick={logout}>Log out</button
-				>
+				One home. One complete view.<br />PocketBase-ready records.
 			</div>
 		</aside>
 		<main class="content">{@render children()}</main>

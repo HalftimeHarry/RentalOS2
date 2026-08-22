@@ -3,7 +3,7 @@ import type { MaintenanceRecord } from '$lib/domain/MaintenanceRecord';
 import type { Rental } from '$lib/domain/Rental';
 import type { UtilityCollection } from '$lib/domain/UtilityCollection';
 import {
-	resolveLeaseRecordToActivate,
+	choosePrimaryLeaseRecord,
 	sanitizeLeasePayload,
 	type ChildCollection,
 	type ImageUpload,
@@ -248,30 +248,51 @@ export class PocketBasePropertyRepository extends PropertyRepository {
 		await this.client.collection('documents').update(documentId, form);
 	}
 
-	async uploadDamageReport(propertyId: string, userId: string, file: File, notes: string): Promise<void> {
+	async uploadDamageReport(
+		propertyId: string,
+		userId: string,
+		file: File,
+		notes: string,
+		metadata?: { title?: string; documentType?: string }
+	): Promise<void> {
+		const documentType = metadata?.documentType ?? 'damage_report';
+		const title = metadata?.title ?? 'Damage report';
 		const form = new FormData();
 		form.append('property', propertyId);
 		form.append('uploadedBy', userId);
-		form.append('title', 'Damage report');
-		form.append('documentType', 'damage_report');
+		form.append('title', title);
+		form.append('documentType', documentType);
 		form.append('notes', notes);
 		form.append('fileName', file.name);
 		form.append('file', file);
-		await this.client.collection('documents').create(form);
 
-		const leaseRecords = await this.client.collection('leases').getFullList();
-		const propertyLeaseRecords = leaseRecords.filter((item) => {
-			const relation = Array.isArray(item.property) ? item.property[0] : item.property;
-			return relation === propertyId;
-		});
-		const lease = resolveLeaseRecordToActivate({ rentalData: { id: property.rentalData?.id ?? '' } }, propertyLeaseRecords);
-		if (!lease?.id) return;
+		try {
+			await this.client.collection('documents').create(form);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error ?? 'Unknown upload error');
+			throw new Error(`Damage report upload failed: ${message}`);
+		}
 
-		const currentDocs = Array.isArray(lease.important_docs) ? lease.important_docs : [];
-		await this.client.collection('leases').update(lease.id, {
-			leaseStatus: 'active',
-			important_docs: Array.from(new Set([...currentDocs, 'damage_report']))
-		});
+		try {
+			const leaseRecords = await this.client.collection('leases').getFullList();
+			const propertyLeaseRecords = leaseRecords.filter((item) => {
+				const relation = Array.isArray(item.property) ? item.property[0] : item.property;
+				return relation === propertyId;
+			});
+			const lease = choosePrimaryLeaseRecord(
+				propertyLeaseRecords as Array<{ id?: string; leaseStatus?: string; leaseStartDate?: string; important_docs?: unknown }>
+			);
+			if (!lease?.id) return;
+
+			const currentDocs = Array.isArray(lease.important_docs) ? lease.important_docs : [];
+			const importantDocs = Array.from(new Set([...currentDocs, 'damage_report', documentType]));
+			await this.client.collection('leases').update(lease.id, {
+				leaseStatus: 'active',
+				important_docs: importantDocs
+			});
+		} catch (error) {
+			console.warn('Damage report saved, but the lease record update failed:', error);
+		}
 	}
 
 	async saveMaintenance(

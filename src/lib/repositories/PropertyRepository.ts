@@ -33,17 +33,20 @@ export const addDaysToDate = (value: string, days: number) => {
 export const buildUpcomingLeaseRecord = (
 	property: Pick<Property, 'id' | 'rentalData'>,
 	leaseStartDate: string
-) => ({
-	property: property.id,
-	leaseStartDate,
-	leaseEndDate: addDaysToDate(leaseStartDate, 90),
-	monthlyRent: property.rentalData.monthlyRent ?? 0,
-	securityDeposit: property.rentalData.securityDeposit ?? 0,
-	rentDueDay: property.rentalData.rentDueDay ?? 1,
-	leaseStatus: 'upcoming' as const,
-	rentDue: leaseStartDate,
-	important_docs: ['credit_report', 'signed_lease', 'damage_report']
-});
+) => {
+	const normalizedStartDate = leaseStartDate?.trim() || '';
+	return {
+		property: property.id,
+		leaseStartDate: normalizedStartDate,
+		leaseEndDate: addDaysToDate(normalizedStartDate, 90),
+		monthlyRent: property.rentalData.monthlyRent ?? 0,
+		securityDeposit: property.rentalData.securityDeposit ?? 0,
+		rentDueDay: property.rentalData.rentDueDay ?? 1,
+		leaseStatus: 'upcoming' as const,
+		rentDue: normalizedStartDate,
+		important_docs: ['credit_report', 'signed_lease', 'damage_report']
+	};
+};
 
 export const sanitizeLeasePayload = (payload: Record<string, unknown>) => {
 	const allowedKeys = new Set([
@@ -92,6 +95,17 @@ export const resolveLeaseRecordToActivate = <
 	return choosePrimaryLeaseRecord(leases);
 };
 
+export const isLeaseMoveInReady = (leaseStatus?: string, leaseStartDate?: string) => {
+	const normalizedStatus = (leaseStatus ?? '').toLowerCase();
+	const normalizedDate = (leaseStartDate ?? '').trim();
+	return normalizedStatus === 'active' ? Boolean(normalizedDate) : normalizedStatus === 'upcoming' && Boolean(normalizedDate);
+};
+
+export const canUploadDamageReport = (leaseStatus?: string) => {
+	const normalizedStatus = (leaseStatus ?? '').toLowerCase();
+	return normalizedStatus === 'active' || normalizedStatus === 'upcoming';
+};
+
 export abstract class PropertyRepository {
 	abstract get(): Promise<Property>;
 	abstract save(property: Property, files?: PropertyFiles): Promise<Property>;
@@ -115,6 +129,7 @@ export abstract class PropertyRepository {
 		propertyId: string,
 		userId: string,
 		file: File,
-		notes: string
+		notes: string,
+		metadata?: { title?: string; documentType?: string }
 	): Promise<void>;
 }

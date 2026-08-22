@@ -57,7 +57,13 @@ export class PropertyService {
 		return this.repository.uploadSignedAgreement(documentId, agreement);
 	}
 
-	uploadDamageReport(propertyId: string, userId: string, file: File, notes: string): Promise<void> {
-		return this.repository.uploadDamageReport(propertyId, userId, file, notes);
+	uploadDamageReport(
+		propertyId: string,
+		userId: string,
+		file: File,
+		notes: string,
+		metadata?: { title?: string; documentType?: string }
+	): Promise<void> {
+		return this.repository.uploadDamageReport(propertyId, userId, file, notes, metadata);
 	}
 }

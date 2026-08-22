@@ -85,9 +85,9 @@
 </script>
 
 <svelte:head
-	><title>{property?.name || 'RentalOS2'} | Find your next home</title><meta
+	><title>{property?.name || '2728 B Street #102'} | San Diego, CA, 92102</title><meta
 		name="description"
-		content="Explore this available rental home and create an account to get started."
+		content="Single-property command center for 2728 B Street #102, San Diego, CA, 92102."
 	/></svelte:head
 >
 
@@ -96,8 +96,8 @@
 {:else}
 	<div class="landing">
 		<nav class="landing-nav" aria-label="Property landing navigation">
-			<div class="landing-brand">RentalOS2</div>
-			<div class="landing-nav-context">One residential rental</div>
+			<div class="landing-brand">2728 B Street #102</div>
+			<div class="landing-nav-context">San Diego, CA, 92102</div>
 			<button class="button secondary landing-nav-signin" type="button" onclick={openSignIn}
 				>Sign in</button
 			><button class="button primary landing-nav-button" type="button" onclick={openAccount}
@@ -130,7 +130,7 @@
 			<section class="landing-copy">
 				<div class="landing-rule"></div>
 				<p class="landing-intro">
-					A well-kept home with the clarity and care you want from the start of your lease.
+					Single-property command center for 2728 B Street #102, San Diego, CA, 92102.
 				</p>
 				<div class="landing-facts">
 					<div><strong>{property?.bedrooms || '—'}</strong><span>Bedrooms</span></div>
