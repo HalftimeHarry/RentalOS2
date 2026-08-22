@@ -9,6 +9,9 @@
 
 	let { children } = $props();
 	const accountService = new AppContainer().accountService;
+	const adminRoutes = ['/overview', '/rental', '/rent', '/expenses', '/maintenance', '/vendors', '/images', '/documents'];
+	const renterRoutes = ['/renter', '/lease'];
+	const isAdminUser = () => accountService.currentUser()?.role === 'admin';
 	const logout = async () => {
 		accountService.logout();
 		await goto(resolve('/'));
@@ -21,8 +24,20 @@
 		['Maintenance', '/maintenance'],
 		['Vendors', '/vendors'],
 		['Images', '/images'],
-		['Documents', '/documents']
+		['Documents', '/documents'],
+		['Lease Status', '/lease']
 	];
+
+	$effect(() => {
+		const currentPath = page.url.pathname;
+		const user = accountService.currentUser();
+		if (adminRoutes.includes(currentPath) && user?.role !== 'admin') {
+			goto(resolve('/renter'));
+		}
+		if (renterRoutes.includes(currentPath) && !user) {
+			goto(resolve('/'));
+		}
+	});
 </script>
 
 <svelte:head
@@ -30,7 +45,7 @@
 	></svelte:head
 >
 
-{#if page.url.pathname === '/' || page.url.pathname === '/renter'}
+{#if page.url.pathname === '/' || (renterRoutes.includes(page.url.pathname) && !isAdminUser())}
 	<main class="landing-shell">{@render children()}</main>
 {:else}
 	<div class="shell">

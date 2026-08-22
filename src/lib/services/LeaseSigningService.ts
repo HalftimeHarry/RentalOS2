@@ -1,40 +1,60 @@
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
 
-export type LeaseSigningAssets = {
-	lease: Blob;
-	signature: Blob;
-	initials: Blob;
+export type LeaseDocumentInput = {
+	lessorName?: string;
+	lesseeName?: string;
+	propertyName?: string;
+	address?: string;
+	leaseDate?: string;
 };
 
 export class LeaseSigningService {
-	async createSignedAgreement({ lease, signature, initials }: LeaseSigningAssets): Promise<File> {
-		const pdf = await PDFDocument.load(await lease.arrayBuffer());
-		const signatureImage = await pdf.embedPng(await signature.arrayBuffer());
-		const initialsImage = await pdf.embedPng(await initials.arrayBuffer());
-		const page = pdf.getPages().at(-1);
-		if (!page) throw new Error('The lease PDF has no pages.');
-
-		const { width } = page.getSize();
-		const signatureWidth = Math.min(180, width * 0.3);
-		const signatureScale = signatureWidth / signatureImage.width;
-		const initialsWidth = Math.min(70, width * 0.12);
-		const initialsScale = initialsWidth / initialsImage.width;
-		page.drawImage(signatureImage, {
-			x: width - signatureWidth - 48,
-			y: 48,
-			width: signatureWidth,
-			height: signatureImage.height * signatureScale
-		});
-		page.drawImage(initialsImage, {
-			x: width - initialsWidth - 48,
-			y: 18,
-			width: initialsWidth,
-			height: initialsImage.height * initialsScale
-		});
-
+	async createLeaseDocument({
+		lessorName = 'Lessor',
+		lesseeName = '',
+		propertyName = 'Rental Property',
+		address = 'Property address pending',
+		leaseDate = new Date().toISOString().slice(0, 10)
+	}: LeaseDocumentInput = {}): Promise<File> {
+		console.debug('[LeaseSigningService] Creating lease PDF template.');
+		const pdf = await PDFDocument.create();
+		const page = pdf.addPage([612, 792]);
+		const font = await pdf.embedFont(StandardFonts.Helvetica);
+		const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+		const margin = 56;
+		const lines = [
+			'Residential Lease Agreement',
+			'',
+			`Property: ${propertyName}`,
+			`Address: ${address}`,
+			`Lease Date: ${leaseDate}`,
+			'',
+			`Lessor: ${lessorName}`,
+			`Lessee: ${lesseeName || ''}`,
+			'',
+			'Please review and complete the lease document.'
+		];
+		let y = 720;
+		for (const line of lines) {
+			page.drawText(line, {
+				font:
+					line === 'Residential Lease Agreement' ||
+					line.startsWith('Property:') ||
+					line.startsWith('Address:') ||
+					line.startsWith('Lease Date:') ||
+					line.startsWith('Lessor:') ||
+					line.startsWith('Lessee:')
+						? bold
+						: font,
+				x: margin,
+				y,
+				size: line === 'Residential Lease Agreement' ? 22 : 14
+			});
+			y -= 24;
+		}
 		const bytes = await pdf.save();
 		const buffer = new ArrayBuffer(bytes.byteLength);
 		new Uint8Array(buffer).set(bytes);
-		return new File([buffer], 'signed-lease-agreement.pdf', { type: 'application/pdf' });
+		return new File([buffer], 'lease-template.pdf', { type: 'application/pdf' });
 	}
 }

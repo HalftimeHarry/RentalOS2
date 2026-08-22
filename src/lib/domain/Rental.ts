@@ -26,6 +26,7 @@ export class Rental {
 	rentDueDay: number;
 	rentDue: string;
 	leaseStatus: LeaseStatus;
+	important_docs: string[];
 	utilityCollections: UtilityCollection[];
 	notes: string;
 	created: string;
@@ -60,6 +61,7 @@ export class Rental {
 		this.rentDueDay = data.rentDueDay ?? 1;
 		this.rentDue = data.rentDue ?? '';
 		this.leaseStatus = data.leaseStatus ?? 'upcoming';
+		this.important_docs = data.important_docs ?? [];
 		this.utilityCollections =
 			data.utilityCollections?.map((item) => new UtilityCollection(item)) ?? [];
 		this.notes = data.notes ?? '';

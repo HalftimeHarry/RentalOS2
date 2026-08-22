@@ -9,14 +9,6 @@
 	let loading = $state(true);
 	let now = $state(Date.now());
 	let account = $state(new AppContainer().accountService.currentUser());
-	let savingAssets = $state(false);
-	let assetMessage = $state('');
-	let assetError = $state('');
-	let signatureCanvas = $state<HTMLCanvasElement | null>(null);
-	let initialsCanvas = $state<HTMLCanvasElement | null>(null);
-	let drawingCanvas = $state<HTMLCanvasElement | null>(null);
-	let signatureDrawn = $state(false);
-	let initialsDrawn = $state(false);
 	const accountService = new AppContainer().accountService;
 	const logout = async () => {
 		accountService.logout();
@@ -62,71 +54,6 @@
 		current.payments
 			.filter((payment) => payment.type === 'rent' && !payment.isPaid())
 			.sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
-	const beginDrawing = (event: PointerEvent, canvas: HTMLCanvasElement) => {
-		drawingCanvas = canvas;
-		canvas.setPointerCapture(event.pointerId);
-		const context = canvas.getContext('2d');
-		if (!context) return;
-		context.lineWidth = 3;
-		context.lineCap = 'round';
-		context.lineJoin = 'round';
-		context.strokeStyle = '#1e3a35';
-		context.beginPath();
-		const bounds = canvas.getBoundingClientRect();
-		context.moveTo(
-			(event.clientX - bounds.left) * (canvas.width / bounds.width),
-			(event.clientY - bounds.top) * (canvas.height / bounds.height)
-		);
-	};
-	const draw = (event: PointerEvent, canvas: HTMLCanvasElement) => {
-		if (drawingCanvas !== canvas) return;
-		const context = canvas.getContext('2d');
-		if (!context) return;
-		const bounds = canvas.getBoundingClientRect();
-		context.lineTo(
-			(event.clientX - bounds.left) * (canvas.width / bounds.width),
-			(event.clientY - bounds.top) * (canvas.height / bounds.height)
-		);
-		context.stroke();
-		if (canvas === signatureCanvas) signatureDrawn = true;
-		else initialsDrawn = true;
-	};
-	const stopDrawing = () => (drawingCanvas = null);
-	const clearCanvas = (canvas: HTMLCanvasElement, kind: 'signature' | 'initials') => {
-		canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
-		if (kind === 'signature') signatureDrawn = false;
-		else initialsDrawn = false;
-	};
-	const canvasFile = (canvas: HTMLCanvasElement, name: string) =>
-		new Promise<File | null>((resolveFile) =>
-			canvas.toBlob(
-				(blob) => resolveFile(blob ? new File([blob], name, { type: 'image/png' }) : null),
-				'image/png'
-			)
-		);
-	const saveAssets = async () => {
-		if (!signatureDrawn && !initialsDrawn) return;
-		savingAssets = true;
-		assetMessage = '';
-		assetError = '';
-		try {
-			const signature =
-				signatureDrawn && signatureCanvas
-					? await canvasFile(signatureCanvas, 'signature.png')
-					: null;
-			const initials =
-				initialsDrawn && initialsCanvas ? await canvasFile(initialsCanvas, 'initials.png') : null;
-			account = await new AppContainer().accountService.saveSigningAssets(
-				signature ?? undefined,
-				initials ?? undefined
-			);
-			assetMessage = 'Signing assets saved.';
-		} catch {
-			assetError = 'Signing assets could not be saved.';
-		} finally {
-			savingAssets = false;
-		}
-	};
 </script>
 
 <svelte:head><title>Overview | RentalOS2</title></svelte:head>
@@ -218,59 +145,4 @@
 				</div>{/each}
 		</section>
 	</div>
-	<section class="panel signing-assets">
-		<div class="panel-heading">
-			<div>
-				<div class="eyebrow">Admin profile</div>
-				<h2>Signing assets</h2>
-			</div>
-		</div>
-		<p class="subtitle">Draw the signature and initials you want available for lease signing.</p>
-		<div class="form-grid">
-			<div class="signature-field">
-				<label for="signature-canvas">Signature</label><canvas
-					id="signature-canvas"
-					class="signature-canvas"
-					width="600"
-					height="180"
-					bind:this={signatureCanvas}
-					onpointerdown={(event) => beginDrawing(event, signatureCanvas!)}
-					onpointermove={(event) => draw(event, signatureCanvas!)}
-					onpointerup={stopDrawing}
-					onpointercancel={stopDrawing}
-				></canvas><button
-					class="button secondary"
-					type="button"
-					onclick={() => clearCanvas(signatureCanvas!, 'signature')}>Clear signature</button
-				>{#if account?.signature}<span class="row-detail">Signature on file</span>{/if}
-			</div>
-			<div class="signature-field">
-				<label for="initials-canvas">Initials</label><canvas
-					id="initials-canvas"
-					class="signature-canvas initials-canvas"
-					width="320"
-					height="180"
-					bind:this={initialsCanvas}
-					onpointerdown={(event) => beginDrawing(event, initialsCanvas!)}
-					onpointermove={(event) => draw(event, initialsCanvas!)}
-					onpointerup={stopDrawing}
-					onpointercancel={stopDrawing}
-				></canvas><button
-					class="button secondary"
-					type="button"
-					onclick={() => clearCanvas(initialsCanvas!, 'initials')}>Clear initials</button
-				>{#if account?.initials}<span class="row-detail">Initials on file</span>{/if}
-			</div>
-		</div>
-		{#if assetError}<p class="form-error">{assetError}</p>{/if}{#if assetMessage}<p
-				class="form-success"
-			>
-				{assetMessage}
-			</p>{/if}
-		<div class="modal-actions">
-			<button class="button primary" type="button" disabled={savingAssets} onclick={saveAssets}
-				>{savingAssets ? 'Saving...' : 'Save signing assets'}</button
-			>
-		</div>
-	</section>
 {/if}

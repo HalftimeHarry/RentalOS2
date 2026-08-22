@@ -36,30 +36,9 @@ export class AccountService {
 					id: record.id,
 					name: record.name,
 					email: record.email,
-					role: record.role,
-					signature: record.signature,
-					initials: record.initials
+					role: record.role
 				})
 			: null;
-	}
-
-	async saveSigningAssets(signature?: File, initials?: File): Promise<Account> {
-		const client = this.provider.getClient();
-		if (!client.authStore.record?.id)
-			throw new Error('You must be signed in to update signing assets.');
-		const form = new FormData();
-		if (signature) form.append('signature', signature);
-		if (initials) form.append('initials', initials);
-		const record = await client.collection('users').update(client.authStore.record.id, form);
-		client.authStore.save(client.authStore.token, record);
-		return new Account({
-			id: record.id,
-			name: record.name,
-			email: record.email,
-			role: record.role,
-			signature: record.signature,
-			initials: record.initials
-		});
 	}
 
 	logout(): void {

@@ -12,7 +12,11 @@
 	let accountName = $state('Renter');
 	let reportOpen = $state(false);
 	let reportFile = $state<File | null>(null);
+	let sidebarCollapsed = $state(false);
 	let slideIndex = $state(0);
+	if (typeof window !== 'undefined') {
+		sidebarCollapsed = window.matchMedia('(max-width: 800px)').matches;
+	}
 	const todayDate = () => {
 		const date = new Date();
 		const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -23,17 +27,10 @@
 	let reportUploading = $state(false);
 	let reportMessage = $state('');
 	let reportError = $state('');
-	let applicationStep = $state<'report' | 'signing'>('report');
-	let signingSaving = $state(false);
-	let signingMessage = $state('');
-	let signingError = $state('');
-	let signatureCanvas = $state<HTMLCanvasElement | null>(null);
-	let initialsCanvas = $state<HTMLCanvasElement | null>(null);
-	let drawingCanvas = $state<HTMLCanvasElement | null>(null);
-	let signatureDrawn = $state(false);
-	let initialsDrawn = $state(false);
+	let reportDocumentId = $state<string | null>(null);
+	let reportFileName = $state('');
+	let applicationStep = $state<'report'>('report');
 	const container = new AppContainer();
-	const leaseSigningService = new LeaseSigningService();
 
 	onMount(async () => {
 		property = await container.propertyService.getProperty();
@@ -57,6 +54,9 @@
 		container.accountService.logout();
 		await goto(resolve('/'));
 	};
+	const toggleSidebar = () => {
+		sidebarCollapsed = !sidebarCollapsed;
+	};
 	const money = (value: number) => `$${value.toLocaleString('en-US')}`;
 	const chooseReport = (event: Event) => {
 		reportFile = (event.currentTarget as HTMLInputElement).files?.[0] ?? null;
@@ -65,8 +65,7 @@
 		reportMessage = '';
 		reportError = '';
 		reportDate = todayDate();
-		signingMessage = '';
-		signingError = '';
+		reportFileName = '';
 		applicationStep = 'report';
 		reportOpen = true;
 	};
@@ -80,122 +79,89 @@
 		reportError = '';
 		reportMessage = '';
 		try {
-			await container.propertyService.uploadRenterDocument(property.id, user.id, reportFile, {
-				title: 'Credit report',
-				documentDate: reportDate,
-				notes: 'Renter-submitted credit report. Sensitive details remain in the uploaded file.'
-			});
+			reportFileName = reportFile.name;
+			reportDocumentId = await container.propertyService.uploadRenterDocument(
+				property.id,
+				user.id,
+				reportFile,
+				{
+					title: 'Credit report',
+					documentDate: reportDate,
+					notes: 'Renter-submitted credit report. Sensitive details remain in the uploaded file.'
+				}
+			);
+			property = await container.propertyService.getProperty();
 			reportMessage = 'Your credit report was uploaded securely.';
 			reportFile = null;
 			reportDate = todayDate();
-			applicationStep = 'signing';
+			applicationStep = 'report';
+			reportOpen = false;
+			if (typeof window !== 'undefined') {
+				window.sessionStorage.setItem('renterUploadToast', 'Your credit report was uploaded securely.');
+			}
+			await goto(resolve('/lease'));
 		} catch {
 			reportError = 'The report could not be uploaded. Please try again.';
 		} finally {
 			reportUploading = false;
 		}
 	};
-	const beginDrawing = (event: PointerEvent, canvas: HTMLCanvasElement) => {
-		drawingCanvas = canvas;
-		canvas.setPointerCapture(event.pointerId);
-		const context = canvas.getContext('2d');
-		if (!context) return;
-		context.lineWidth = 3;
-		context.lineCap = 'round';
-		context.lineJoin = 'round';
-		context.strokeStyle = '#1e3a35';
-		context.beginPath();
-		const bounds = canvas.getBoundingClientRect();
-		context.moveTo(
-			(event.clientX - bounds.left) * (canvas.width / bounds.width),
-			(event.clientY - bounds.top) * (canvas.height / bounds.height)
+	const safeLower = (value: unknown) => (typeof value === 'string' ? value.toLowerCase() : '');
+	const creditReportSubmitted = () =>
+		Boolean(
+			property?.documentsMetadata.some((item) => {
+				const documentType = safeLower(item.documentType);
+				const title = safeLower(item.title);
+				const fileName = safeLower(item.fileName);
+				return (
+					documentType === 'credit_report' ||
+					title.includes('credit report') ||
+					fileName.includes('credit')
+				);
+			})
 		);
-	};
-	const draw = (event: PointerEvent, canvas: HTMLCanvasElement) => {
-		if (drawingCanvas !== canvas) return;
-		const context = canvas.getContext('2d');
-		if (!context) return;
-		const bounds = canvas.getBoundingClientRect();
-		context.lineTo(
-			(event.clientX - bounds.left) * (canvas.width / bounds.width),
-			(event.clientY - bounds.top) * (canvas.height / bounds.height)
-		);
-		context.stroke();
-		if (canvas === signatureCanvas) signatureDrawn = true;
-		else initialsDrawn = true;
-	};
-	const clearCanvas = (canvas: HTMLCanvasElement, kind: 'signature' | 'initials') => {
-		canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
-		if (kind === 'signature') signatureDrawn = false;
-		else initialsDrawn = false;
-	};
-	const canvasFile = (canvas: HTMLCanvasElement, name: string) =>
-		new Promise<File | null>((resolveFile) =>
-			canvas.toBlob(
-				(blob) => resolveFile(blob ? new File([blob], name, { type: 'image/png' }) : null),
-				'image/png'
-			)
-		);
-	const saveSigningAssets = async () => {
-		if (!signatureDrawn || !initialsDrawn) {
-			signingError = 'Add both your signature and initials to continue.';
-			return;
+	const creditReportDocument = () => {
+		if (!property) return undefined;
+		if (reportDocumentId) {
+			const match = property.documentsMetadata.find((item) => item.id === reportDocumentId);
+			if (match) return match;
 		}
-		signingSaving = true;
-		signingError = '';
-		signingMessage = '';
-		try {
-			const signature = signatureCanvas ? await canvasFile(signatureCanvas, 'signature.png') : null;
-			const initials = initialsCanvas ? await canvasFile(initialsCanvas, 'initials.png') : null;
-			await container.accountService.saveSigningAssets(
-				signature ?? undefined,
-				initials ?? undefined
-			);
-			const originalLeaseUrl = leaseUrl();
-			const leaseDocument = property?.documentsMetadata.find(
-				(item) =>
-					item.documentType.toLowerCase() === 'lease' ||
-					`${item.title} ${item.fileName}`.toLowerCase().includes('lease')
-			);
-			if (!originalLeaseUrl || !leaseDocument?.id || !signature || !initials) {
-				throw new Error('The lease PDF is not available in the documents record.');
-			}
-			const leaseResponse = await fetch(originalLeaseUrl);
-			if (!leaseResponse.ok)
-				throw new Error(`The lease PDF could not be loaded (${leaseResponse.status}).`);
-			const agreement = await leaseSigningService.createSignedAgreement({
-				lease: await leaseResponse.blob(),
-				signature,
-				initials
+		if (reportFileName) {
+			const fileMatch = property.documentsMetadata.find((item) => {
+				const fileName = safeLower(item.fileName);
+				const reportName = safeLower(reportFileName);
+				const currentFile = safeLower(item.file);
+				return (
+					item.fileName === reportFileName ||
+					fileName.includes(reportName) ||
+					currentFile.includes(reportName)
+				);
 			});
-			await container.propertyService.uploadSignedAgreement(leaseDocument.id, agreement);
-			property = await container.propertyService.getProperty();
-			signingMessage = 'Your signing details are saved and your signed lease agreement is ready.';
-		} catch (error) {
-			signingError =
-				error instanceof Error
-					? error.message
-					: 'The signed agreement could not be created. Please try again.';
-		} finally {
-			signingSaving = false;
+			if (fileMatch) return fileMatch;
 		}
+		return property.documentsMetadata.find((item) => {
+			const documentType = safeLower(item.documentType);
+			const title = safeLower(item.title);
+			const fileName = safeLower(item.fileName);
+			return (
+				documentType === 'credit_report' ||
+				title.includes('credit report') ||
+				fileName.includes('credit')
+			);
+		});
 	};
 	const leaseUrl = () => {
-		const document = property?.documentsMetadata.find(
-			(item) =>
-				item.documentType.toLowerCase() === 'lease' ||
-				`${item.title} ${item.fileName}`.toLowerCase().includes('lease')
-		);
+		const document = property?.documentsMetadata.find((item) => {
+			const documentType = safeLower(item.documentType);
+			const combined = `${item.title || ''} ${item.fileName || ''}`.toLowerCase();
+			return documentType === 'lease' || combined.includes('lease');
+		});
 		return document?.file && document.id
 			? `${env.PUBLIC_POCKETBASE_URL?.replace(/\/$/, '')}/api/files/documents/${document.id}/${encodeURIComponent(document.file)}`
 			: document?.sourceUrl || '';
 	};
 	const agreementUrl = () => {
-		const document = property?.documentsMetadata.find(
-			(item) =>
-				item.documentType.toLowerCase() === 'lease' ||
-				`${item.title} ${item.fileName}`.toLowerCase().includes('lease')
-		);
+		const document = creditReportDocument();
 		return document?.agreement && document.id
 			? `${env.PUBLIC_POCKETBASE_URL?.replace(/\/$/, '')}/api/files/documents/${document.id}/${encodeURIComponent(document.agreement)}`
 			: '';
@@ -207,14 +173,40 @@
 {#if loading}
 	<div class="renter-loading">Loading your renter portal...</div>
 {:else}
-	<div class="renter-shell">
-		<aside class="renter-sidebar">
-			<a class="renter-brand" href={resolve('/renter')}>RentalOS2</a>
+	<div class="renter-shell" style:--sidebar-width={sidebarCollapsed ? '84px' : '220px'}>
+		<aside class:collapsed={sidebarCollapsed} class="renter-sidebar">
+			<div class="renter-sidebar-header">
+				<a class="renter-brand" href={resolve('/renter')}>
+					<span class="renter-brand-mark">R</span>
+					<span class="renter-brand-text">RentalOS2</span>
+				</a>
+				<button
+					class="renter-sidebar-toggle"
+					type="button"
+					aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+					onclick={toggleSidebar}
+				>
+					{sidebarCollapsed ? '»' : '«'}
+				</button>
+			</div>
 			<div class="renter-sidebar-label">Renter portal</div>
 			<nav class="renter-menu" aria-label="Renter navigation">
-				<a href="#home">Home</a><a href="#property">Property</a><a href="#application"
-					>Application</a
-				><a href="#questions">Questions</a>
+				<a href={resolve('/renter')}>
+					<span class="nav-icon" aria-hidden="true">⌂</span>
+					<span class="nav-label">Home</span>
+				</a>
+				<a href={resolve('/lease')}>
+					<span class="nav-icon" aria-hidden="true">◔</span>
+					<span class="nav-label">Lease Status</span>
+				</a>
+				<a href="#questions">
+					<span class="nav-icon" aria-hidden="true">⚒</span>
+					<span class="nav-label">Maintenance</span>
+				</a>
+				<button class="renter-logout-link" type="button" onclick={logout}>
+					<span class="nav-icon" aria-hidden="true">↩</span>
+					<span class="nav-label">Log out</span>
+				</button>
 			</nav>
 			<div class="renter-sidebar-footer">
 				<span>Ready to review</span>
@@ -223,9 +215,6 @@
 		<main class="renter-main">
 			<header class="renter-nav">
 				<span>Welcome, {accountName}</span>
-				<button class="logout-button light renter-nav-logout" type="button" onclick={logout}
-					>Log out</button
-				>
 			</header>
 			<section class="renter-hero" id="home">
 				<div class="renter-visual">
@@ -286,9 +275,9 @@
 						<p>
 							Keep your account ready for application updates and next steps from the property team.
 						</p>
-						<button class="button primary" type="button" onclick={openReport}
-							>View application</button
-						>
+						<button class="button primary" type="button" onclick={openReport}>
+							{creditReportSubmitted() ? 'View status' : 'View application'}
+						</button>
 					</div>
 					<div class="panel" id="questions">
 						<div class="eyebrow">Questions</div>
@@ -299,7 +288,7 @@
 				</section>
 			</div>
 			<div id="application-status" class="renter-status-note">
-				Application status: ready to begin.
+				Application status: {creditReportSubmitted() ? 'credit review in progress.' : 'ready to begin.'}
 			</div>
 		</main>
 	</div>
@@ -310,9 +299,7 @@
 			<div class="panel-heading">
 				<div>
 					<div class="eyebrow">Application</div>
-					<h2 id="credit-report-title">
-						{applicationStep === 'report' ? 'Credit report' : 'Lease signing'}
-					</h2>
+					<h2 id="credit-report-title">Credit report</h2>
 				</div>
 				<button
 					class="icon-button"
@@ -321,119 +308,43 @@
 					onclick={() => (reportOpen = false)}>×</button
 				>
 			</div>
-			{#if applicationStep === 'report'}<p class="subtitle">
-					Once you have your completed report, upload it here for the property team. Do not enter
-					your Social Security number or date of birth into the app.
-				</p>
-				<div class="form-grid">
-					<label
-						>Completed report<input
-							type="file"
-							accept="application/pdf,image/*"
-							onchange={chooseReport}
-						/></label
-					><label>Report date<input type="date" bind:value={reportDate} /></label>
+			<p class="subtitle">
+				Once you have your completed report, upload it here for the property team. Do not enter
+				your Social Security number or date of birth into the app.
+			</p>
+			<div class="form-grid">
+				<label
+					>Completed report<input
+						type="file"
+						accept="application/pdf,image/*"
+						onchange={chooseReport}
+					/></label
+				><label>Report date<input type="date" bind:value={reportDate} /></label>
+			</div>
+			{#if reportFile}<p class="row-detail">Selected: {reportFile.name}</p>{/if}
+			{#if reportError}<p class="form-error">{reportError}</p>{/if}{#if reportMessage}<p
+					class="form-success"
+				>
+					{reportMessage}
+				</p>{/if}
+			<div class="document-status">
+				<div class="document-state">
+					<div class="eyebrow">Credit report document</div>
+					<p><strong>record id:</strong> {creditReportDocument()?.id || 'Not saved yet'}</p>
+					<p><strong>file:</strong> {creditReportDocument()?.fileName || reportFile?.name || 'Not uploaded yet'}</p>
+					<p><strong>status:</strong> Stored in this document record</p>
 				</div>
-				{#if reportFile}<p class="row-detail">Selected: {reportFile.name}</p>{/if}
-				{#if reportError}<p class="form-error">{reportError}</p>{/if}{#if reportMessage}<p
-						class="form-success"
-					>
-						{reportMessage}
-					</p>{/if}
-				<div class="modal-actions">
-					<button class="button secondary" type="button" onclick={() => (reportOpen = false)}
-						>Cancel</button
-					><button
-						class="button primary"
-						type="button"
-						disabled={reportUploading}
-						onclick={uploadReport}>{reportUploading ? 'Uploading...' : 'Upload report'}</button
-					>
-				</div>
-			{:else}
-				<p class="subtitle">
-					Your report is complete. Add your initials and signature so the property team can prepare
-					the lease for signing.
-				</p>
-				{#if leaseUrl()}<p class="row-detail">
-						<!-- eslint-disable svelte/no-navigation-without-resolve -->
-						<a class="link" href={leaseUrl()} target="_blank" rel="noreferrer"
-							>Review lease document</a
-						>
-						<!-- eslint-enable svelte/no-navigation-without-resolve -->
-					</p>{/if}
-				<div class="form-grid">
-					<div class="signature-field">
-						<label for="renter-signature-canvas">Signature</label><canvas
-							id="renter-signature-canvas"
-							class="signature-canvas"
-							width="600"
-							height="180"
-							bind:this={signatureCanvas}
-							onpointerdown={(event) => beginDrawing(event, signatureCanvas!)}
-							onpointermove={(event) => draw(event, signatureCanvas!)}
-							onpointerup={() => (drawingCanvas = null)}
-							onpointercancel={() => (drawingCanvas = null)}
-						></canvas><button
-							class="button secondary"
-							type="button"
-							onclick={() => clearCanvas(signatureCanvas!, 'signature')}>Clear signature</button
-						>
-					</div>
-					<div class="signature-field">
-						<label for="renter-initials-canvas">Initials</label><canvas
-							id="renter-initials-canvas"
-							class="signature-canvas initials-canvas"
-							width="320"
-							height="180"
-							bind:this={initialsCanvas}
-							onpointerdown={(event) => beginDrawing(event, initialsCanvas!)}
-							onpointermove={(event) => draw(event, initialsCanvas!)}
-							onpointerup={() => (drawingCanvas = null)}
-							onpointercancel={() => (drawingCanvas = null)}
-						></canvas><button
-							class="button secondary"
-							type="button"
-							onclick={() => clearCanvas(initialsCanvas!, 'initials')}>Clear initials</button
-						>
-					</div>
-				</div>
-				{#if signingError}<p class="form-error">{signingError}</p>{/if}
-				{#if signingMessage}<p class="form-success">{signingMessage}</p>{/if}
-				{#if signingMessage && agreementUrl()}
-					<div class="lease-preview">
-						<div class="panel-heading">
-							<h3>Lease agreement</h3>
-							<!-- eslint-disable svelte/no-navigation-without-resolve -->
-							<a class="link" href={agreementUrl()} target="_blank" rel="noreferrer"
-								>Open signed PDF</a
-							>
-							<!-- eslint-enable svelte/no-navigation-without-resolve -->
-						</div>
-						<object
-							data={agreementUrl()}
-							type="application/pdf"
-							aria-label="Signed lease agreement PDF"
-						>
-							<p class="row-detail">
-								Your browser cannot preview this PDF. Use Open full PDF above.
-							</p>
-						</object>
-					</div>
-				{/if}
-				<div class="modal-actions">
-					<button class="button secondary" type="button" onclick={() => (reportOpen = false)}
-						>Close</button
-					>
-					<button
-						class="button primary"
-						type="button"
-						disabled={signingSaving}
-						onclick={saveSigningAssets}
-						>{signingSaving ? 'Saving...' : 'Save signing details'}</button
-					>
-				</div>
-			{/if}
+			</div>
+			<div class="modal-actions">
+				<button class="button secondary" type="button" onclick={() => (reportOpen = false)}
+					>Cancel</button
+				><button
+					class="button primary"
+					type="button"
+					disabled={reportUploading}
+					onclick={uploadReport}>{reportUploading ? 'Uploading...' : 'Upload report'}</button
+				>
+			</div>
 		</div>
 	</div>
 {/if}

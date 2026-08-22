@@ -8,9 +8,13 @@
 	let loading = $state(true);
 	let error = $state('');
 	let leaseFile = $state<File | null>(null);
+	let signedLeaseFile = $state<File | null>(null);
 	let uploadingLease = $state(false);
+	let signingLease = $state(false);
 	let uploadMessage = $state('');
 	let uploadError = $state('');
+	let signedUploadMessage = $state('');
+	let signedUploadError = $state('');
 	const container = new AppContainer();
 
 	onMount(async () => {
@@ -47,6 +51,18 @@
 		uploadMessage = '';
 		uploadError = '';
 	};
+	const chooseSignedLease = (event: Event) => {
+		signedLeaseFile = (event.currentTarget as HTMLInputElement).files?.[0] ?? null;
+		signedUploadMessage = '';
+		signedUploadError = '';
+	};
+	const leaseDocument = () =>
+		property?.documentsMetadata.find((item) => {
+			const type = (item.documentType || '').toLowerCase();
+			const title = (item.title || '').toLowerCase();
+			const fileName = (item.fileName || '').toLowerCase();
+			return type === 'lease' || title.includes('lease') || fileName.includes('lease');
+		});
 	const uploadLease = async () => {
 		const user = container.accountService.currentUser();
 		if (!property?.id || !user?.id || !leaseFile) {
@@ -65,6 +81,30 @@
 			uploadError = 'The lease PDF could not be uploaded.';
 		} finally {
 			uploadingLease = false;
+		}
+	};
+	const uploadSignedLease = async () => {
+		if (!signedLeaseFile) {
+			signedUploadError = 'Choose the signed lease PDF before uploading.';
+			return;
+		}
+		const leaseDoc = leaseDocument();
+		if (!leaseDoc?.id) {
+			signedUploadError = 'Upload the original lease PDF before attaching the signed version.';
+			return;
+		}
+		signingLease = true;
+		signedUploadMessage = '';
+		signedUploadError = '';
+		try {
+			await container.propertyService.uploadSignedAgreement(leaseDoc.id, signedLeaseFile);
+			property = await container.propertyService.getProperty();
+			signedLeaseFile = null;
+			signedUploadMessage = 'The signed lease document has been attached successfully.';
+		} catch {
+			signedUploadError = 'The signed lease document could not be uploaded.';
+		} finally {
+			signingLease = false;
 		}
 	};
 </script>
@@ -106,6 +146,26 @@
 			{#if leaseFile}<div class="row-detail">Selected: {leaseFile.name}</div>{/if}
 			{#if uploadError}<p class="form-error">{uploadError}</p>{/if}
 			{#if uploadMessage}<p class="form-success">{uploadMessage}</p>{/if}
+		</div>
+		<div class="document-upload">
+			<div>
+				<div class="row-title">Signed lease package</div>
+				<div class="row-detail">Upload the approved DocuSign PDF after credit review is approved.</div>
+			</div>
+			<div class="document-upload-controls">
+				<input type="file" accept="application/pdf" onchange={chooseSignedLease} />
+				<button
+					class="button primary"
+					type="button"
+					disabled={signingLease || !leaseDocument()}
+					onclick={uploadSignedLease}
+				>
+					{signingLease ? 'Uploading...' : 'Upload signed lease'}
+				</button>
+			</div>
+			{#if signedLeaseFile}<div class="row-detail">Selected: {signedLeaseFile.name}</div>{/if}
+			{#if signedUploadError}<p class="form-error">{signedUploadError}</p>{/if}
+			{#if signedUploadMessage}<p class="form-success">{signedUploadMessage}</p>{/if}
 		</div>
 		{#if property.documentsMetadata.length === 0}<p class="subtitle">
 				No documents uploaded yet.

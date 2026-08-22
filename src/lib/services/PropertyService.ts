@@ -1,5 +1,6 @@
 import type { Property } from '$lib/domain/Property';
 import type { MaintenanceRecord } from '$lib/domain/MaintenanceRecord';
+import type { Rental } from '$lib/domain/Rental';
 import type {
 	ChildCollection,
 	ImageUpload,
@@ -31,6 +32,10 @@ export class PropertyService {
 		return this.repository.saveMaintenance(propertyId, maintenance);
 	}
 
+	createLease(propertyId: string, leaseData: Partial<Rental>): Promise<void> {
+		return this.repository.createLease(propertyId, leaseData);
+	}
+
 	deleteChild(collection: ChildCollection, id: string): Promise<void> {
 		return this.repository.deleteChild(collection, id);
 	}
@@ -40,7 +45,7 @@ export class PropertyService {
 		userId: string,
 		file: File,
 		metadata: RenterDocumentUpload
-	): Promise<void> {
+	): Promise<string> {
 		return this.repository.uploadRenterDocument(propertyId, userId, file, metadata);
 	}
 
@@ -50,5 +55,9 @@ export class PropertyService {
 
 	uploadSignedAgreement(documentId: string, agreement: File): Promise<void> {
 		return this.repository.uploadSignedAgreement(documentId, agreement);
+	}
+
+	uploadDamageReport(propertyId: string, userId: string, file: File, notes: string): Promise<void> {
+		return this.repository.uploadDamageReport(propertyId, userId, file, notes);
 	}
 }

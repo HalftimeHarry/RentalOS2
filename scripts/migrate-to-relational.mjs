@@ -224,7 +224,8 @@ const schemas = {
 		number('securityDeposit'),
 		number('rentDueDay'),
 		select('leaseStatus', ['active', 'upcoming', 'expired', 'month_to_month']),
-		date('rentDue', true)
+		date('rentDue', true),
+		json('important_docs')
 	],
 	payments: [
 		text('property', true),

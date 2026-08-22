@@ -2,11 +2,13 @@ import { Property } from '$lib/domain/Property';
 import type { MaintenanceRecord } from '$lib/domain/MaintenanceRecord';
 import type { Rental } from '$lib/domain/Rental';
 import type { UtilityCollection } from '$lib/domain/UtilityCollection';
-import type {
-	ChildCollection,
-	ImageUpload,
-	PropertyFiles,
-	RenterDocumentUpload
+import {
+	resolveLeaseRecordToActivate,
+	sanitizeLeasePayload,
+	type ChildCollection,
+	type ImageUpload,
+	type PropertyFiles,
+	type RenterDocumentUpload
 } from '$lib/repositories/PropertyRepository';
 import { PropertyRepository } from '$lib/repositories/PropertyRepository';
 import type { PocketBaseProvider } from './PocketBaseProvider';
@@ -54,6 +56,15 @@ export class PocketBasePropertyRepository extends PropertyRepository {
 				.getFullList()
 				.catch(() => []);
 			const propertyLeases = directLeases.filter((item) => item.property === record.id);
+			const prioritizedLeases = [...propertyLeases].sort((first, second) => {
+				const firstStatus = String((first as Record<string, unknown>).leaseStatus ?? '').toLowerCase();
+				const secondStatus = String((second as Record<string, unknown>).leaseStatus ?? '').toLowerCase();
+				if (firstStatus === 'upcoming' && secondStatus !== 'upcoming') return -1;
+				if (secondStatus === 'upcoming' && firstStatus !== 'upcoming') return 1;
+				return String((second as Record<string, unknown>).leaseStartDate ?? '').localeCompare(
+					String((first as Record<string, unknown>).leaseStartDate ?? '')
+				);
+			});
 			const directUtilities = await this.client
 				.collection('utilities')
 				.getFullList({ expand: 'durring' })
@@ -96,8 +107,8 @@ export class PocketBasePropertyRepository extends PropertyRepository {
 				const collection = name === 'lease' ? 'leases' : name;
 				return Promise.all(relationIds.map((id) => this.client.collection(collection).getOne(id)));
 			};
-			const leases = propertyLeases.length
-				? propertyLeases
+			const leases = prioritizedLeases.length
+				? prioritizedLeases
 				: await resolveRelated('lease', detail?.lease);
 			const utilities = propertyUtilities.length
 				? propertyUtilities
@@ -113,6 +124,7 @@ export class PocketBasePropertyRepository extends PropertyRepository {
 				const vendor = record.expand?.vendor as Record<string, unknown> | undefined;
 				return { ...record, vendorName: typeof vendor?.name === 'string' ? vendor.name : '' };
 			});
+			const primaryLease = leases[0] ?? {};
 			return new Property({
 				...record,
 				payments: relationPayments,
@@ -123,7 +135,7 @@ export class PocketBasePropertyRepository extends PropertyRepository {
 				documentsMetadata: propertyDocuments,
 				rentalData: {
 					...detail,
-					...leases[0],
+					...primaryLease,
 					utilityCollections: utilities.map((item) => {
 						const utility = item as Record<string, unknown> & { expand?: Record<string, unknown> };
 						const durring = Array.isArray(utility.expand?.durring) ? utility.expand.durring : [];
@@ -189,7 +201,7 @@ export class PocketBasePropertyRepository extends PropertyRepository {
 		userId: string,
 		file: File,
 		metadata: RenterDocumentUpload
-	): Promise<void> {
+	): Promise<string> {
 		const form = new FormData();
 		form.append('property', propertyId);
 		form.append('uploadedBy', userId);
@@ -199,7 +211,8 @@ export class PocketBasePropertyRepository extends PropertyRepository {
 		form.append('notes', metadata.notes);
 		form.append('fileName', file.name);
 		form.append('file', file);
-		await this.client.collection('documents').create(form);
+		const document = await this.client.collection('documents').create(form);
+		return document.id as string;
 	}
 
 	async uploadLeaseDocument(propertyId: string, userId: string, file: File): Promise<void> {
@@ -213,10 +226,52 @@ export class PocketBasePropertyRepository extends PropertyRepository {
 		await this.client.collection('documents').create(form);
 	}
 
+	async createLease(propertyId: string, leaseData: Record<string, unknown>): Promise<void> {
+		const payload = sanitizeLeasePayload({ property: propertyId, ...leaseData });
+		try {
+			await this.client.collection('leases').create(payload);
+		} catch (error) {
+			const withoutImportantDocs = Object.fromEntries(
+				Object.entries(payload).filter(([key]) => key !== 'important_docs')
+			);
+			if ('important_docs' in payload && withoutImportantDocs) {
+				await this.client.collection('leases').create(withoutImportantDocs);
+				return;
+			}
+			throw error;
+		}
+	}
+
 	async uploadSignedAgreement(documentId: string, agreement: File): Promise<void> {
 		const form = new FormData();
 		form.append('agreement', agreement);
 		await this.client.collection('documents').update(documentId, form);
+	}
+
+	async uploadDamageReport(propertyId: string, userId: string, file: File, notes: string): Promise<void> {
+		const form = new FormData();
+		form.append('property', propertyId);
+		form.append('uploadedBy', userId);
+		form.append('title', 'Damage report');
+		form.append('documentType', 'damage_report');
+		form.append('notes', notes);
+		form.append('fileName', file.name);
+		form.append('file', file);
+		await this.client.collection('documents').create(form);
+
+		const leaseRecords = await this.client.collection('leases').getFullList();
+		const propertyLeaseRecords = leaseRecords.filter((item) => {
+			const relation = Array.isArray(item.property) ? item.property[0] : item.property;
+			return relation === propertyId;
+		});
+		const lease = resolveLeaseRecordToActivate({ rentalData: { id: property.rentalData?.id ?? '' } }, propertyLeaseRecords);
+		if (!lease?.id) return;
+
+		const currentDocs = Array.isArray(lease.important_docs) ? lease.important_docs : [];
+		await this.client.collection('leases').update(lease.id, {
+			leaseStatus: 'active',
+			important_docs: Array.from(new Set([...currentDocs, 'damage_report']))
+		});
 	}
 
 	async saveMaintenance(

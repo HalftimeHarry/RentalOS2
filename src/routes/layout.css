@@ -100,7 +100,7 @@ body {
 .renter-shell {
 	background: rgb(245 244 239 / 65%);
 	display: grid;
-	grid-template-columns: 220px 1fr;
+	grid-template-columns: var(--sidebar-width, 220px) 1fr;
 	min-height: 100vh;
 }
 .renter-sidebar {
@@ -108,36 +108,138 @@ body {
 	color: #eff5ed;
 	display: flex;
 	flex-direction: column;
-	padding: 28px 18px;
+	padding: 22px 14px 18px;
+	transition: width 0.2s ease, padding 0.2s ease;
+}
+.renter-sidebar.collapsed {
+	padding-left: 10px;
+	padding-right: 10px;
+}
+.renter-sidebar-header {
+	align-items: center;
+	display: flex;
+	justify-content: space-between;
+	gap: 8px;
 }
 .renter-sidebar .renter-brand {
 	color: #f6c85f;
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	text-decoration: none;
+}
+.renter-brand-mark {
+	align-items: center;
+	background: #f6c85f;
+	border-radius: 8px;
+	color: #1e3a35;
+	display: inline-flex;
+	font-size: 0.9rem;
+	height: 28px;
+	justify-content: center;
+	width: 28px;
+}
+.renter-brand-text {
+	font-size: 0.98rem;
+	font-weight: 700;
+	letter-spacing: 0.01em;
+	white-space: nowrap;
+}
+.renter-sidebar-toggle {
+	background: rgb(255 255 255 / 8%);
+	border: 1px solid rgb(255 255 255 / 20%);
+	border-radius: 999px;
+	color: #eff5ed;
+	cursor: pointer;
+	font-size: 0.9rem;
+	height: 28px;
+	line-height: 1;
+	padding: 0 8px;
 }
 .renter-sidebar-label {
 	color: #92ada2;
 	font-size: 0.72rem;
-	margin-top: 6px;
+	margin-top: 18px;
 }
 .renter-menu {
 	display: grid;
-	gap: 5px;
-	margin-top: 38px;
+	gap: 6px;
+	margin-top: 18px;
 }
-.renter-menu a {
-	border-radius: 5px;
+.renter-menu a,
+.renter-logout-link {
+	align-items: center;
+	border: 0;
+	border-radius: 8px;
 	color: #c4d6ce;
+	display: flex;
+	gap: 10px;
 	font-size: 0.88rem;
-	padding: 10px 12px;
+	padding: 10px 10px;
+	text-align: left;
 	text-decoration: none;
+	transition: background 0.2s ease, color 0.2s ease, transform 0.2s ease;
+	width: 100%;
 }
 .renter-menu a:hover,
-.renter-menu a:focus {
+.renter-menu a:focus,
+.renter-logout-link:hover,
+.renter-logout-link:focus {
 	background: #31564c;
 	color: #fff;
+	cursor: pointer;
+	transform: translateX(2px);
+}
+.renter-logout-link {
+	background: transparent;
+	margin-top: 8px;
+}
+.nav-icon {
+	align-items: center;
+	background: rgb(255 255 255 / 8%);
+	border-radius: 7px;
+	display: inline-flex;
+	font-size: 0.95rem;
+	height: 24px;
+	justify-content: center;
+	min-width: 24px;
+	padding: 0 2px;
+}
+.nav-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.renter-sidebar.collapsed .renter-brand-text,
+.renter-sidebar.collapsed .renter-sidebar-label,
+.renter-sidebar.collapsed .nav-label {
+	display: none;
+}
+.renter-sidebar.collapsed .renter-sidebar-footer span {
+	display: none;
+}
+.renter-sidebar.collapsed .renter-sidebar-footer {
+	display: flex;
+	justify-content: center;
+}
+.renter-sidebar.collapsed .renter-menu a {
+	justify-content: center;
+	padding-left: 8px;
+	padding-right: 8px;
+}
+.renter-sidebar.collapsed .renter-sidebar-header {
+	justify-content: center;
+}
+.renter-sidebar.collapsed .renter-menu {
+	gap: 8px;
 }
 .renter-sidebar-footer {
+	align-items: stretch;
 	color: #a8c0b7;
+	display: flex;
+	flex-direction: column;
 	font-size: 0.76rem;
+	gap: 10px;
 	margin-top: auto;
 }
 .renter-sidebar-footer span {
@@ -146,23 +248,100 @@ body {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+.renter-sidebar-footer .logout-button {
+	margin-top: 0;
+}
+@media (max-width: 800px) {
+	.renter-sidebar-footer .logout-button {
+		font-size: 0.7rem;
+		padding: 7px 10px;
+	}
+}
 .renter-main {
 	min-width: 0;
-	padding: 0 clamp(18px, 6vw, 86px) 60px;
+	padding: 0 0 60px;
+}
+.document-status {
+	display: grid;
+	gap: 12px;
+	grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+	margin: 16px 0 18px;
+}
+.document-state {
+	background: #f4f7f4;
+	border: 1px solid #dfe7df;
+	border-radius: 10px;
+	padding: 12px 14px;
+}
+.document-state .eyebrow {
+	margin-bottom: 4px;
+}
+.document-state p {
+	color: #33443f;
+	font-size: 0.82rem;
+	line-height: 1.6;
+	margin: 4px 0;
+}
+.document-state strong {
+	color: #1e3a35;
+}
+.debug-panel {
+	background: #f7f6ef;
+	border: 1px solid #dfe4dc;
+	border-radius: 10px;
+	margin: 16px 0;
+	padding: 12px 14px;
+}
+.debug-panel .eyebrow {
+	margin-bottom: 6px;
+}
+.debug-panel p {
+	color: #33443f;
+	font-size: 0.75rem;
+	line-height: 1.6;
+	margin: 4px 0;
+	word-break: break-all;
+}
+.debug-panel strong {
+	color: #1e3a35;
+}
+.lease-required-banner {
+	background: #fff7e8;
+	border: 1px solid #f0d49b;
+	border-radius: 10px;
+	margin: 12px 0 16px;
+	padding: 12px 14px;
+}
+.lease-required-banner .eyebrow {
+	color: #8a5d17;
+	margin-bottom: 6px;
+}
+.lease-required-banner p {
+	color: #6b4b1d;
+	font-size: 0.9rem;
+	font-weight: 600;
+	margin: 0;
 }
 .renter-nav {
 	align-items: center;
 	background: #1e3a35;
 	border-bottom: 1px solid #d9e1d9;
-	border-radius: 8px 8px 0 0;
+	border-radius: 0;
 	display: flex;
 	gap: 12px;
 	justify-content: space-between;
 	padding: 16px 18px;
 	color: #eff5ed;
+	width: 100%;
+	box-sizing: border-box;
 }
 .renter-nav-logout {
 	margin: 0;
+}
+.renter-sidebar-logout {
+	display: none;
+	margin-top: 18px;
+	width: 100%;
 }
 .renter-brand {
 	color: #1e3a35;
@@ -576,28 +755,6 @@ body {
 .account-form {
 	margin-top: 4px;
 }
-.signature-field {
-	display: grid;
-	gap: 8px;
-}
-.signature-field > label {
-	color: #66736d;
-	font-size: 0.76rem;
-	font-weight: 700;
-}
-.signature-canvas {
-	background: #fff;
-	border: 1px dashed #b4c5ba;
-	border-radius: 5px;
-	cursor: crosshair;
-	display: block;
-	height: 150px;
-	touch-action: none;
-	width: 100%;
-}
-.initials-canvas {
-	max-width: 260px;
-}
 .lease-preview {
 	border-top: 1px solid #dce5df;
 	margin-top: 18px;
@@ -934,8 +1091,45 @@ tbody tr:nth-child(even),
 	background: #f6f8f3;
 }
 @media (max-width: 800px) {
+	.renter-shell {
+		grid-template-columns: 84px 1fr;
+	}
+	.renter-sidebar {
+		padding-left: 10px;
+		padding-right: 10px;
+	}
+	.renter-sidebar-header {
+		justify-content: center;
+	}
+	.renter-sidebar .renter-brand-text,
+	.renter-sidebar-label,
+	.renter-menu .nav-label,
+	.renter-sidebar-footer {
+		display: none;
+	}
+	.renter-menu {
+		gap: 8px;
+	}
+	.renter-menu a {
+		justify-content: center;
+		padding-left: 8px;
+		padding-right: 8px;
+	}
 	.renter-nav > span {
 		display: none;
+	}
+	.renter-nav-logout {
+		display: none;
+	}
+	.renter-sidebar-logout {
+		display: block;
+		font-size: 0.62rem;
+		padding: 6px 4px;
+		margin-top: auto;
+	}
+	.renter-sidebar.collapsed .renter-sidebar-logout {
+		font-size: 0.56rem;
+		padding: 5px 0;
 	}
 	.renter-gallery .gallery-overlay {
 		padding: 10px 12px 8px;
