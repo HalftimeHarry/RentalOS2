@@ -196,6 +196,7 @@ const schemas = {
 		text('postalCode'),
 		number('bedrooms'),
 		number('bathrooms'),
+		{ name: 'washer_dryer', type: 'bool' },
 		relation('images', '', false),
 		file('documents')
 	],
@@ -209,7 +210,11 @@ const schemas = {
 		text('tenantPhone'),
 		text('emergencyContactName'),
 		text('emergencyContactPhone'),
-		text('notes')
+		text('notes'),
+		relation('lease', '', false, 10),
+		relation('utilities', '', false, 10),
+		relation('payments', '', false, 10),
+		relation('maintenance', '', false, 10)
 	],
 	leases: [
 		text('property', true),
@@ -305,6 +310,7 @@ const schemas = {
 	],
 	documents: [
 		text('property', true),
+		relation('uploadedBy', '_pb_users_auth_', false),
 		text('maintenance'),
 		text('expense'),
 		text('title'),
@@ -343,30 +349,37 @@ function configuredFields(name) {
 		const target =
 			field.name === 'property'
 				? 'property'
-				: field.name === 'images'
-					? 'images'
-					: field.name === 'lease'
-						? 'leases'
-						: field.name === 'utilities'
-							? 'utilities'
-							: field.name === 'payments'
-								? 'payments'
-								: field.name === 'maintenance'
-									? 'maintenance'
-									: field.name === 'durring'
-										? 'payments'
-										: field.name === 'vendor'
-											? 'vendors'
-											: field.name === 'maintenance'
-												? 'maintenance'
-												: field.name === 'expense'
-													? 'expenses'
-													: null;
+				: field.name === 'uploadedBy'
+					? '_pb_users_auth_'
+					: field.name === 'images'
+						? 'images'
+						: field.name === 'lease'
+							? 'leases'
+							: field.name === 'utilities'
+								? 'utilities'
+								: field.name === 'payments'
+									? 'payments'
+									: field.name === 'maintenance'
+										? 'maintenance'
+										: field.name === 'durring'
+											? 'payments'
+											: field.name === 'vendor'
+												? 'vendors'
+												: field.name === 'maintenance'
+													? 'maintenance'
+													: field.name === 'expense'
+														? 'expenses'
+														: null;
 		const multi = ['images', 'lease', 'utilities', 'payments', 'maintenance', 'durring'].includes(
 			field.name
 		);
 		return target
-			? relation(field.name, collectionId[target], field.name === 'property', multi ? 10 : 1)
+			? relation(
+					field.name,
+					target === '_pb_users_auth_' ? '_pb_users_auth_' : collectionId[target],
+					field.name === 'property',
+					multi ? 10 : 1
+				)
 			: field;
 	});
 }
@@ -396,6 +409,24 @@ async function ensureConfiguredCollection(name) {
 	});
 	return pb.collections.update(current.id, { fields });
 }
+async function ensureUserSigningFields() {
+	const users = await pb.collections.getOne('_pb_users_auth_');
+	const fields = [...users.fields];
+	for (const name of ['signature', 'initials']) {
+		if (!fields.some((field) => field.name === name)) {
+			fields.push({
+				name,
+				type: 'file',
+				maxSelect: 1,
+				maxSize: 10485760,
+				mimeTypes: ['image/png', 'image/jpeg'],
+				thumbs: [],
+				protected: true
+			});
+		}
+	}
+	await pb.collections.update(users.id, { ...users, fields });
+}
 const parseJson = (value, fallback) => {
 	if (Array.isArray(value)) return value;
 	if (value && typeof value === 'object') return value;
@@ -411,6 +442,7 @@ try {
 	await pb
 		.collection('_superusers')
 		.authWithPassword(process.env.POCKETBASE_LOGIN, process.env.POCKETBASE_PASS);
+	await ensureUserSigningFields();
 	const propertyPage = await pb.collection('property').getList(1, 1);
 	let property = propertyPage.items[0];
 	const imported = await sourceData();

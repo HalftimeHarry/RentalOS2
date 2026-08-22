@@ -21,6 +21,7 @@ export class Property {
 	availability: AvailabilityStatus;
 	bedrooms: number;
 	bathrooms: number;
+	washerDryer: boolean;
 	notes: string;
 	created: string;
 	updated: string;
@@ -63,6 +64,7 @@ export class Property {
 		this.availability = data.availability ?? 'available';
 		this.bedrooms = data.bedrooms ?? 0;
 		this.bathrooms = data.bathrooms ?? 0;
+		this.washerDryer = data.washerDryer ?? false;
 		this.notes = data.notes ?? '';
 		this.created = data.created ?? '';
 		this.updated = data.updated ?? '';

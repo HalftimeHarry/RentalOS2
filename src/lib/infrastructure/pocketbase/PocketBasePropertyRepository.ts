@@ -5,7 +5,8 @@ import type { UtilityCollection } from '$lib/domain/UtilityCollection';
 import type {
 	ChildCollection,
 	ImageUpload,
-	PropertyFiles
+	PropertyFiles,
+	RenterDocumentUpload
 } from '$lib/repositories/PropertyRepository';
 import { PropertyRepository } from '$lib/repositories/PropertyRepository';
 import type { PocketBaseProvider } from './PocketBaseProvider';
@@ -147,6 +148,7 @@ export class PocketBasePropertyRepository extends PropertyRepository {
 		form.append('postalCode', property.postalCode);
 		form.append('bedrooms', String(property.bedrooms));
 		form.append('bathrooms', String(property.bathrooms));
+		form.append('washer_dryer', String(property.washerDryer));
 		files.documents?.forEach((file) => form.append('documents', file));
 		const record = property.id
 			? await this.client.collection('property').update<PropertyRecord>(property.id, form)
@@ -174,8 +176,47 @@ export class PocketBasePropertyRepository extends PropertyRepository {
 			.update(propertyId, { images: [...currentImages, image.id] });
 	}
 
+	async updateImage(id: string, metadata: ImageUpload): Promise<void> {
+		await this.client.collection('images').update(id, metadata);
+	}
+
 	async deleteChild(collection: ChildCollection, id: string): Promise<void> {
 		await this.client.collection(collection).delete(id);
+	}
+
+	async uploadRenterDocument(
+		propertyId: string,
+		userId: string,
+		file: File,
+		metadata: RenterDocumentUpload
+	): Promise<void> {
+		const form = new FormData();
+		form.append('property', propertyId);
+		form.append('uploadedBy', userId);
+		form.append('title', metadata.title);
+		form.append('documentType', 'credit_report');
+		form.append('documentDate', metadata.documentDate);
+		form.append('notes', metadata.notes);
+		form.append('fileName', file.name);
+		form.append('file', file);
+		await this.client.collection('documents').create(form);
+	}
+
+	async uploadLeaseDocument(propertyId: string, userId: string, file: File): Promise<void> {
+		const form = new FormData();
+		form.append('property', propertyId);
+		form.append('uploadedBy', userId);
+		form.append('title', 'Lease agreement');
+		form.append('documentType', 'lease');
+		form.append('fileName', file.name);
+		form.append('file', file);
+		await this.client.collection('documents').create(form);
+	}
+
+	async uploadSignedAgreement(documentId: string, agreement: File): Promise<void> {
+		const form = new FormData();
+		form.append('agreement', agreement);
+		await this.client.collection('documents').update(documentId, form);
 	}
 
 	async saveMaintenance(
@@ -291,6 +332,7 @@ export class PocketBasePropertyRepository extends PropertyRepository {
 	private map(record: PropertyRecord): Property {
 		return new Property({
 			...record,
+			washerDryer: Boolean(record.washer_dryer),
 			rentalData: parseJson<Partial<Rental>>(record.rentalData, {}),
 			payments: parseJson(record.payments, []),
 			expenses: parseJson(record.expenses, []),

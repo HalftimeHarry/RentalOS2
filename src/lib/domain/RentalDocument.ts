@@ -6,6 +6,10 @@ export class RentalDocument {
 	title = '';
 	documentType = '';
 	fileName = '';
+	file = '';
+	agreement = '';
+	sourceUrl = '';
+	uploadedBy = '';
 	documentDate = '';
 	notes = '';
 	created = '';

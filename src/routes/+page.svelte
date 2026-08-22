@@ -1,139 +1,235 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { env } from '$env/dynamic/public';
 	import { AppContainer } from '$lib/application/AppContainer';
 	import type { Property } from '$lib/domain/Property';
-	import { resolve } from '$app/paths';
 
 	let property = $state<Property | null>(null);
 	let loading = $state(true);
+	let accountOpen = $state(false);
+	let signInOpen = $state(false);
+	let creating = $state(false);
+	let signingIn = $state(false);
+	let message = $state('');
+	let error = $state('');
+	let form = $state({ name: '', email: '', password: '', passwordConfirm: '' });
+	let signInForm = $state({ email: '', password: '' });
+	let slideIndex = $state(0);
+
 	onMount(async () => {
 		property = await new AppContainer().propertyService.getProperty();
 		loading = false;
 	});
-	let now = $state(Date.now());
 	onMount(() => {
-		const timer = window.setInterval(() => (now = Date.now()), 60_000);
+		const timer = window.setInterval(() => {
+			if ((property?.imagesMetadata.length ?? 0) > 1)
+				slideIndex = (slideIndex + 1) % property!.imagesMetadata.length;
+		}, 5000);
 		return () => window.clearInterval(timer);
 	});
-	const formatMoney = (value: number) =>
-		`$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-	const formatDate = (value: string) => {
-		if (!value) return 'Date not recorded';
-		const normalizedValue =
-			value.includes(' ') && !value.includes('T') ? value.replace(' ', 'T') : value;
-		const date = new Date(
-			normalizedValue.includes('T') ? normalizedValue : `${normalizedValue}T00:00:00`
-		);
-		if (Number.isNaN(date.getTime())) return value;
-		const difference = date.getTime() - now;
-		const days = Math.floor(Math.abs(difference) / 86_400_000);
-		const hours = Math.floor((Math.abs(difference) % 86_400_000) / 3_600_000);
-		return difference > 0 ? `in ${days}d ${hours}h` : `${days}d ${hours}h ago`;
+
+	const formatMoney = (value: number) => `$${value.toLocaleString('en-US')}`;
+	const imageUrl = (image: Property['imagesMetadata'][number]) =>
+		image.file && image.id
+			? `${env.PUBLIC_POCKETBASE_URL?.replace(/\/$/, '')}/api/files/images/${image.id}/${encodeURIComponent(image.file)}`
+			: '';
+	const openAccount = () => {
+		message = '';
+		error = '';
+		accountOpen = true;
 	};
-	const titleCase = (value: string) => value.replaceAll('_', ' ');
-	const getNextRentPayment = (currentProperty: Property) =>
-		currentProperty.payments
-			.filter((payment) => payment.type === 'rent' && !payment.isPaid())
-			.sort((first, second) => first.dueDate.localeCompare(second.dueDate))[0];
-	const rental = $derived(property?.rentalData);
-	const monthlyExpenses = $derived(
-		property?.expenses.reduce((total, expense) => total + expense.amount, 0) ?? 0
-	);
-	const openMaintenance = $derived(
-		property?.maintenance.filter((item) => !['completed', 'cancelled'].includes(item.status))
-			.length ?? 0
-	);
-	const metrics = $derived([
-		['Monthly rent', formatMoney(rental?.monthlyRent ?? 0), 'From lease'],
-		[
-			'Monthly expenses',
-			formatMoney(monthlyExpenses),
-			`${property?.expenses.length ?? 0} recorded`
-		],
-		['Net income', formatMoney((rental?.monthlyRent ?? 0) - monthlyExpenses), 'Before utilities'],
-		['Open maintenance', String(openMaintenance), 'From maintenance']
-	]);
+	const openSignIn = () => {
+		message = '';
+		error = '';
+		signInOpen = true;
+	};
+	const signIn = async () => {
+		error = '';
+		signingIn = true;
+		try {
+			const account = await new AppContainer().accountService.signIn(
+				signInForm.email,
+				signInForm.password
+			);
+			await goto(resolve(account.role === 'admin' ? '/overview' : '/renter'));
+		} catch {
+			error = 'Sign in failed. Check your email and password.';
+		} finally {
+			signingIn = false;
+		}
+	};
+	const createAccount = async () => {
+		error = '';
+		message = '';
+		if (!form.name.trim() || !form.email.trim() || !form.password) {
+			error = 'Complete all account fields.';
+			return;
+		}
+		if (form.password !== form.passwordConfirm) {
+			error = 'Passwords do not match.';
+			return;
+		}
+		creating = true;
+		try {
+			await new AppContainer().accountService.createAccount(form.name, form.email, form.password);
+			await goto(resolve('/renter'));
+			form = { name: '', email: '', password: '', passwordConfirm: '' };
+		} catch {
+			error = 'Your account could not be created. Check the email and try again.';
+		} finally {
+			creating = false;
+		}
+	};
 </script>
 
+<svelte:head
+	><title>{property?.name || 'RentalOS2'} | Find your next home</title><meta
+		name="description"
+		content="Explore this available rental home and create an account to get started."
+	/></svelte:head
+>
+
 {#if loading}
-	<div class="topline">
-		<div>
-			<div class="eyebrow">Overview</div>
-			<h1>Loading dashboard...</h1>
-			<p class="subtitle">Loading the latest PocketBase property data.</p>
-		</div>
-	</div>
-{:else if !property?.id || !rental}
-	<div class="topline">
-		<div>
-			<div class="eyebrow">Overview</div>
-			<h1>Dashboard unavailable</h1>
-			<p class="subtitle">No property data was found.</p>
-		</div>
-	</div>
+	<div class="landing-loading">Loading property details...</div>
 {:else}
-	{@const nextRentPayment = getNextRentPayment(property)}
-	<div class="topline">
-		<div>
-			<div class="eyebrow">Overview</div>
-			<h1>Good morning, landlord.</h1>
-			<p class="subtitle">A calm, current picture of {rental.propertyName || property.name}.</p>
-		</div>
-		<span class="status">{titleCase(rental.leaseStatus)}</span>
-	</div>
-	<div class="metrics grid">
-		{#each metrics as metric (metric[0])}<section class="panel">
-				<div class="metric-label">{metric[0]}</div>
-				<div class="metric-value">{metric[1]}</div>
-				<div class="metric-sub">{metric[2]}</div>
-			</section>{/each}
-	</div>
-	<div class="two-col grid">
-		<section class="panel">
-			<div class="panel-heading">
-				<h2>Rental snapshot</h2>
-				<a class="link" href={resolve('/rental')}>View details</a>
-			</div>
-			<div class="row">
-				<div>
-					<div class="row-title">Current tenant</div>
-					<div class="row-detail">{rental.getTenantFullName()}</div>
-				</div>
-				<div class="amount">Occupied</div>
-			</div>
-			<div class="row">
-				<div>
-					<div class="row-title">Lease window</div>
-					<div class="row-detail">{rental.leaseStartDate} to {rental.leaseEndDate}</div>
-				</div>
-				<div class="amount">12 months</div>
-			</div>
-			<div class="row">
-				<div>
-					<div class="row-title">Next rent due</div>
-					<div class="row-detail">{formatDate(nextRentPayment?.dueDate || rental.rentDue)}</div>
-				</div>
-				<div class="amount">{formatMoney(nextRentPayment?.amountDue ?? rental.monthlyRent)}</div>
-			</div>
-		</section>
-		<section class="panel">
-			<div class="panel-heading">
-				<h2>Recent expenses</h2>
-				<a class="link" href={resolve('/expenses')}>All expenses</a>
-			</div>
-			{#if property.expenses.length === 0}
-				<p class="subtitle">No expenses recorded.</p>
-			{:else}{#each property.expenses as expense (expense.id || expense.description)}<div
-						class="row"
-					>
-						<div>
-							<div class="row-title">{expense.description}</div>
-							<div class="row-detail">
-								{titleCase(expense.category)} · {formatDate(expense.expenseDate)}
-							</div>
+	<div class="landing">
+		<nav class="landing-nav" aria-label="Property landing navigation">
+			<div class="landing-brand">RentalOS2</div>
+			<div class="landing-nav-context">One residential rental</div>
+			<button class="button secondary landing-nav-signin" type="button" onclick={openSignIn}
+				>Sign in</button
+			><button class="button primary landing-nav-button" type="button" onclick={openAccount}
+				>Get started</button
+			>
+		</nav>
+		<div class="landing-grid">
+			<div class="landing-visual">
+				<section class="landing-gallery" aria-label="Property images">
+					{#if property?.imagesMetadata.filter((image) => image.file).length}
+						{@const slides = property.imagesMetadata.filter((image) => image.file)}
+						<img
+							src={imageUrl(slides[slideIndex % slides.length])}
+							alt={slides[slideIndex % slides.length].title || 'Rental property'}
+						/>
+						<div class="gallery-controls">
+							{#each slides as slide, index (slide.id)}<button
+									class:active={index === slideIndex % slides.length}
+									type="button"
+									aria-label={`Show property image ${index + 1}`}
+									onclick={() => (slideIndex = index)}
+								></button>{/each}
 						</div>
-						<div class="amount">{formatMoney(expense.amount)}</div>
-					</div>{/each}{/if}
-		</section>
+					{:else}<div class="gallery-empty">Property images coming soon.</div>{/if}
+				</section>
+				<p class="landing-gallery-address">
+					{property?.getFullAddress() || 'Property details coming soon'}
+				</p>
+			</div>
+			<section class="landing-copy">
+				<div class="landing-rule"></div>
+				<p class="landing-intro">
+					A well-kept home with the clarity and care you want from the start of your lease.
+				</p>
+				<div class="landing-facts">
+					<div><strong>{property?.bedrooms || '—'}</strong><span>Bedrooms</span></div>
+					<div><strong>{property?.bathrooms || '—'}</strong><span>Bathrooms</span></div>
+					<div>
+						<strong>{formatMoney(property?.rentalData.monthlyRent || 0)}</strong><span
+							>Monthly rent</span
+						>
+					</div>
+				</div>
+				<div class="landing-status">
+					<span></span>{property?.availability === 'available'
+						? 'Available for applications'
+						: 'Currently occupied'}
+				</div>
+			</section>
+		</div>
+	</div>
+{/if}
+
+{#if accountOpen}
+	<div class="modal-backdrop" role="presentation">
+		<div class="modal" role="dialog" aria-modal="true" aria-labelledby="account-title">
+			<div class="panel-heading">
+				<div>
+					<div class="eyebrow">RentalOS2</div>
+					<h2 id="account-title">Create your account</h2>
+				</div>
+				<button
+					class="icon-button"
+					type="button"
+					aria-label="Close account dialog"
+					onclick={() => (accountOpen = false)}>×</button
+				>
+			</div>
+			<div class="form-grid account-form">
+				<label>Full name<input type="text" bind:value={form.name} autocomplete="name" /></label
+				><label>Email<input type="email" bind:value={form.email} autocomplete="email" /></label
+				><label
+					>Password<input
+						type="password"
+						bind:value={form.password}
+						autocomplete="new-password"
+					/></label
+				><label
+					>Confirm password<input
+						type="password"
+						bind:value={form.passwordConfirm}
+						autocomplete="new-password"
+					/></label
+				>
+			</div>
+			{#if error}<p class="form-error">{error}</p>{/if}{#if message}<p class="form-success">
+					{message}
+				</p>{/if}
+			<div class="modal-actions">
+				<button class="button secondary" type="button" onclick={() => (accountOpen = false)}
+					>Cancel</button
+				><button class="button primary" type="button" disabled={creating} onclick={createAccount}
+					>{creating ? 'Creating...' : 'Create account'}</button
+				>
+			</div>
+		</div>
+	</div>
+{/if}
+{#if signInOpen}
+	<div class="modal-backdrop" role="presentation">
+		<div class="modal" role="dialog" aria-modal="true" aria-labelledby="signin-title">
+			<div class="panel-heading">
+				<div>
+					<div class="eyebrow">RentalOS2</div>
+					<h2 id="signin-title">Sign in</h2>
+				</div>
+				<button
+					class="icon-button"
+					type="button"
+					aria-label="Close sign in dialog"
+					onclick={() => (signInOpen = false)}>×</button
+				>
+			</div>
+			<div class="form-grid">
+				<label class="wide-field"
+					>Email<input type="email" bind:value={signInForm.email} autocomplete="email" /></label
+				><label class="wide-field"
+					>Password<input
+						type="password"
+						bind:value={signInForm.password}
+						autocomplete="current-password"
+					/></label
+				>
+			</div>
+			{#if error}<p class="form-error">{error}</p>{/if}
+			<div class="modal-actions">
+				<button class="button secondary" type="button" onclick={() => (signInOpen = false)}
+					>Cancel</button
+				><button class="button primary" type="button" disabled={signingIn} onclick={signIn}
+					>{signingIn ? 'Signing in...' : 'Sign in'}</button
+				>
+			</div>
+		</div>
 	</div>
 {/if}

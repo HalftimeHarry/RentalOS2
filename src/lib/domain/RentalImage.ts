@@ -7,6 +7,7 @@ export class RentalImage {
 	description = '';
 	imageType = '';
 	fileName = '';
+	file = '';
 	takenDate = '';
 	created = '';
 	updated = '';

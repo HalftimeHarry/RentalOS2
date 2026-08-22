@@ -4,7 +4,8 @@ import type {
 	ChildCollection,
 	ImageUpload,
 	PropertyFiles,
-	PropertyRepository
+	PropertyRepository,
+	RenterDocumentUpload
 } from '$lib/repositories/PropertyRepository';
 
 export class PropertyService {
@@ -22,11 +23,32 @@ export class PropertyService {
 		return this.repository.uploadImage(propertyId, file, metadata);
 	}
 
+	updateImage(id: string, metadata: ImageUpload): Promise<void> {
+		return this.repository.updateImage(id, metadata);
+	}
+
 	saveMaintenance(propertyId: string, maintenance: MaintenanceRecord): Promise<MaintenanceRecord> {
 		return this.repository.saveMaintenance(propertyId, maintenance);
 	}
 
 	deleteChild(collection: ChildCollection, id: string): Promise<void> {
 		return this.repository.deleteChild(collection, id);
+	}
+
+	uploadRenterDocument(
+		propertyId: string,
+		userId: string,
+		file: File,
+		metadata: RenterDocumentUpload
+	): Promise<void> {
+		return this.repository.uploadRenterDocument(propertyId, userId, file, metadata);
+	}
+
+	uploadLeaseDocument(propertyId: string, userId: string, file: File): Promise<void> {
+		return this.repository.uploadLeaseDocument(propertyId, userId, file);
+	}
+
+	uploadSignedAgreement(documentId: string, agreement: File): Promise<void> {
+		return this.repository.uploadSignedAgreement(documentId, agreement);
 	}
 }
